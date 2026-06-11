@@ -1,0 +1,140 @@
+@startuml multiples_soluciones_ik
+
+' PERMITE MEZCLAR ELEMENTOS
+allow_mixing
+
+!define LIGHTBLUE #E3F2FD
+!define LIGHTGREEN #E8F5E9
+!define LIGHTYELLOW #FFF9C4
+!define LIGHTORANGE #FFE0B2
+!define LIGHTRED #FFEBEE
+!define LIGHTPURPLE #E1BEE7
+
+skinparam backgroundColor white
+skinparam shadowing true
+skinparam linetype ortho
+skinparam nodesep 50
+skinparam ranksep 50
+
+' Ocultamos círculos para que las clases parezcan cajas de texto limpias
+hide circle
+hide empty members
+
+title Múltiples Soluciones de Cinemática Inversa (IK)\nRobot 6-DOF: Configuraciones Codo Arriba vs Codo Abajo
+
+' ===== POSE OBJETIVO =====
+rectangle "Pose Objetivo (Cartesiano)" as Target #FFC107 {
+    map "Input TCP" as InputData {
+        Posición => [400, 300, 500] mm
+        Orientación => [0°, 90°, 0°]
+        Estado => Meta Única
+    }
+}
+
+' ===== CONFIGURACIÓN 1 =====
+package "Solución 1: CODO ARRIBA" as Config1 #E8F5E9 {
+    
+    note as NoteGeom1
+      <b>Geometría:</b>
+      Brazo: /
+      Codo:  / (Arriba)
+      Antebrazo: <i>q3 negativo</i>
+    end note
+
+    class "Articulaciones (Grados)" as Joints1 << (C,white) >> {
+      -- Hombro --
+      q1 : 45°
+      q2 : <back:#FFCDD2>30°</back>
+      -- Codo --
+      q3 : <back:#EF9A9A>-60°</back>
+      -- Muñeca --
+      q4 : 10°
+      q5 : 45°
+      q6 : 0°
+    }
+    
+    ' CAMBIO: Usamos 'class' en lugar de 'rectangle' para permitir la lista con '+' y '-'
+    class "Pros/Contras" as Char1 {
+        + Menor riesgo colisión suelo
+        - Alcance vertical limitado
+    }
+}
+
+' ===== CONFIGURACIÓN 2 =====
+package "Solución 2: CODO ABAJO" as Config2 #FFEBEE {
+    
+    note as NoteGeom2
+      <b>Geometría:</b>
+      Brazo: \
+      Codo:  \ (Abajo)
+      Antebrazo: <i>q3 positivo</i>
+    end note
+
+    class "Articulaciones (Grados)" as Joints2 << (C,white) >> {
+      -- Hombro --
+      q1 : 45°
+      q2 : <back:#FFCDD2>-35°</back>
+      -- Codo --
+      q3 : <back:#EF9A9A>95°</back>
+      -- Muñeca --
+      q4 : 10°
+      q5 : 45°
+      q6 : 0°
+    }
+
+    ' CAMBIO: Usamos 'class' aquí también
+    class "Pros/Contras" as Char2 {
+        + Mayor alcance vertical
+        - Riesgo colisión suelo
+    }
+}
+
+' ===== COMPARACIÓN =====
+rectangle "Análisis de Diferencias" as Comparison #E1BEE7 {
+    
+    json "Delta (Diferencia)" as DeltaQ {
+       "q1": "0°",
+       "q2": "65°",
+       "q3": "155°",
+       "q4": "0°",
+       "q5": "0°",
+       "q6": "0°"
+    }
+    
+    note bottom of DeltaQ
+      <b>Conclusión:</b>
+      El robot alcanza la 
+      MISMA posición (x,y,z)
+      con configuraciones 
+      internas totalmente
+      diferentes.
+    end note
+}
+
+' ===== CONEXIONES =====
+
+Target --> Config1
+Target --> Config2
+
+' Forzamos orden visual
+NoteGeom1 -[hidden]- Joints1
+Joints1 -[hidden]- Char1
+
+NoteGeom2 -[hidden]- Joints2
+Joints2 -[hidden]- Char2
+
+Config1 --> Comparison
+Config2 --> Comparison
+
+' ===== LEYENDA =====
+legend right
+  <b>Leyenda de Colores</b>
+  <back:#FFCDD2> Rojo Claro </back>: Diferencia media
+  <back:#EF9A9A> Rojo Oscuro </back>: Diferencia significativa
+  
+  <b>Concepto:</b>
+  IK no es una función uno-a-uno.
+  f^-1(x) = {q_a, q_b, ...}
+endlegend
+
+@enduml

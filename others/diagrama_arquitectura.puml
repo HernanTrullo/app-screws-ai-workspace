@@ -1,0 +1,85 @@
+@startuml arquitectura_sistema
+
+!define LIGHTBLUE #E3F2FD
+!define LIGHTGREEN #E8F5E9
+!define LIGHTYELLOW #FFF9C4
+!define LIGHTPINK #FCE4EC
+
+skinparam packageStyle rectangle
+skinparam backgroundColor white
+skinparam shadowing false
+
+package "GUI (Vista)" <<Rectangle>> LIGHTBLUE {
+}
+
+package "Controller (Lógica de Negocio)" <<Rectangle>> LIGHTGREEN {
+}
+
+package "Core (Algoritmos)" <<Rectangle>> LIGHTYELLOW {
+  package "ScrewsTheory" {
+    class ScrewsKinematics {
+      +forward_kinematics()
+      +inverse_kinematics()
+      +compute_jacobian()
+    }
+  }
+
+  package "IA (MDN)" {
+    class MixtureDensityNetwork {
+      +train()
+      +predict()
+      +refine()
+    }
+  }
+
+  package "Traditional" {
+    class DHKinematics {
+      +forward_dh()
+      +inverse_dh()
+    }
+  }
+}
+
+package "Data (Persistencia)" <<Rectangle>> LIGHTPINK {
+  class RobotConfigs {
+    +load_config()
+    +save_config()
+  }
+  class Datasets {
+    +load_dataset()
+    +save_dataset()
+  }
+  class Models {
+    +load_model()
+    +save_model()
+  }
+}
+
+'Relaciones MVC
+
+'Relaciones Controller -> Core
+Controller_screws --> ScrewsKinematics
+Controller_ia --> MixtureDensityNetwork
+Controller_tradicional --> DHKinematics
+
+'Relaciones Core -> Data
+ScrewsKinematics --> RobotConfigs
+MixtureDensityNetwork --> Datasets
+MixtureDensityNetwork --> Models
+DHKinematics --> RobotConfigs
+
+note right of "GUI (Vista)"
+  Interfaz gráfica basada
+  en Tkinter con diseño
+  por pestañas
+end note
+
+note right of "Core (Algoritmos)"
+  Implementaciones de las
+  tres metodologías:
+  - Teoría de Tornillos
+  - Redes MDN
+  - Métodos DH
+end note
+
+@enduml

@@ -1,0 +1,20 @@
+{
+  "robots": [
+    {
+      "id": "robot_3r_planar",
+      "file": "robot_3r_planar.json",
+      "name": "Robot 3R Planar",
+      "type": "3R",
+      "dof": 3,
+      "description": "Robot planar de 3 grados de libertad"
+    },
+    {
+      "id": "robot_scara_4dof",
+      "file": "robot_scara_4dof.json",
+      "name": "Robot SCARA 4DOF",
+      "type": "3R1P",
+      "dof": 4,
+      "description": "Robot SCARA con 3R+1P"
+    }
+  ]
+}

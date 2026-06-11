@@ -1,0 +1,164 @@
+@startuml arquitectura_mdn
+
+' === COMANDO CRÍTICO PARA CORREGIR EL ERROR ===
+allow_mixing
+
+!define LIGHTBLUE #E3F2FD
+!define LIGHTGREEN #E8F5E9
+!define LIGHTYELLOW #FFF9C4
+!define LIGHTPINK #FCE4EC
+!define LIGHTORANGE #FFE0B2
+!define LIGHTPURPLE #E1BEE7
+
+' === CONFIGURACIÓN GLOBAL ===
+skinparam packageStyle rectangle
+skinparam backgroundColor white
+skinparam shadowing true
+skinparam linetype ortho
+left to right direction
+
+' Ocultamos el circulo (C) de las clases y miembros vacíos
+hide circle
+hide empty members
+
+title Arquitectura de Mixture Density Network (MDN) para Cinemática Inversa
+
+' ===== CAPA DE ENTRADA =====
+rectangle "Entrada" as PkgInput <<Rectangle>> #E3F2FD {
+  class "Pose Deseada (TCP)" as Input {
+    Dimension: 6 valores
+    --
+    x, y, z [mm]
+    alpha, beta, gamma [rad]
+  }
+}
+
+' ===== ARQUITECTURA BASE =====
+package "Arquitectura Base (R700, PUMA, ENDO)" as PkgBase #FFF9C4 {
+  
+  note as NoteBase
+    **Configuración Base:**
+    Input Dim: 6
+    Hidden Dim: 128
+    Mixtures: 5
+    Output: 5 o 6 DOF
+  end note
+
+  rectangle "Hidden Layers" as HL_Base #E8F5E9 {
+    rectangle "Linear (6→128)" as L1_Base
+    rectangle "ReLU" as A1_Base
+    rectangle "Linear (128→128)" as L2_Base
+    rectangle "ReLU" as A2_Base
+  }
+  
+  rectangle "Output Heads" as OH_Base #FCE4EC {
+    rectangle "pi (Softmax)" as Pi_Base
+    rectangle "mu (Linear)" as Mu_Base
+    rectangle "sigma (Exp)" as Sigma_Base
+  }
+
+  ' Conexiones internas Base
+  L1_Base --> A1_Base
+  A1_Base --> L2_Base
+  L2_Base --> A2_Base
+  A2_Base --> Pi_Base
+  A2_Base --> Mu_Base
+  A2_Base --> Sigma_Base
+}
+
+' ===== ARQUITECTURA UR5 =====
+package "Arquitectura UR5 (Optimizada)" as PkgUR5 #FFE0B2 {
+  
+  note as NoteUR5
+    **Configuración UR5:**
+    Input Dim: 6
+    Hidden Dim: 128
+    Mixtures: 8
+    Activación: GELU + BatchNorm
+  end note
+
+  rectangle "Hidden Layers (Enhanced)" as HL_UR5 #E8F5E9 {
+    rectangle "Linear (6→128)" as L1_UR5
+    rectangle "GELU + BN" as A1_UR5
+    rectangle "Linear (128→128)" as L2_UR5
+    rectangle "GELU + BN" as A2_UR5
+  }
+  
+  rectangle "Output Heads" as OH_UR5 #FCE4EC {
+    rectangle "pi (8 mix)" as Pi_UR5
+    rectangle "mu (8x6)" as Mu_UR5
+    rectangle "sigma (8x6)" as Sigma_UR5
+  }
+
+  ' Conexiones internas UR5
+  L1_UR5 --> A1_UR5
+  A1_UR5 --> L2_UR5
+  L2_UR5 --> A2_UR5
+  A2_UR5 --> Pi_UR5
+  A2_UR5 --> Mu_UR5
+  A2_UR5 --> Sigma_UR5
+}
+
+' ===== SALIDA Y GMM =====
+rectangle "Capa de Salida (Sampling)" as PkgOut #E1BEE7 {
+  component "Gaussian Mixture Model" as GMM
+  class "Joint Angles (q)" as Output {
+    Dimension: N articulaciones
+    --
+    [q1, q2, ..., qn]
+  }
+}
+
+' ===== POST-PROCESAMIENTO =====
+rectangle "Refinamiento" as PkgRefine #E8F5E9 {
+  component "Refinador (Affine/Optim)" as Refiner
+  note bottom of Refiner
+    Mejora precisión
+    de ~0.5mm a <0.01mm
+  end note
+}
+
+' ===== ENTRENAMIENTO =====
+package "Entrenamiento" as PkgTrain #E3F2FD {
+  database "Dataset (.mat)" as Dataset
+  component "Trainer (Adam)" as Trainer
+  file "Loss (NLL)" as Loss
+}
+
+' ===== FACTORY PATTERN =====
+package "System Core" as Core {
+  component "Model Factory" as Factory
+  database "Registry (JSON)" as Registry
+}
+
+' ===== RELACIONES GLOBALES =====
+
+' Flujo de datos principal
+Input --> L1_Base
+Input --> L1_UR5
+
+' Salidas de cabezas a GMM
+Pi_Base --> GMM
+Mu_Base --> GMM
+Sigma_Base --> GMM
+Pi_UR5 --> GMM
+Mu_UR5 --> GMM
+Sigma_UR5 --> GMM
+
+' Sampling y Salida
+GMM --> Output
+Output --> Refiner : Predicción Inicial
+Refiner --> Output : Predicción Final
+
+' Lógica de Sistema
+Registry --> Factory
+Factory ..> PkgBase : Instancia
+Factory ..> PkgUR5 : Instancia
+
+' Lógica de Entrenamiento
+Dataset --> Trainer
+Trainer ..> PkgBase : Entrena pesos
+Trainer ..> PkgUR5 : Entrena pesos
+Trainer --> Loss
+
+@enduml

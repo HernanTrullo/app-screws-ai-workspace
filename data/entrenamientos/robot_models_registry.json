@@ -1,0 +1,160 @@
+{
+  "version": "1.0",
+  "description": "Registro de modelos MDN entrenados para diferentes robots",
+  "models": {
+    "R700": {
+      "name": "R700",
+      "description": "Robot R700 - 5 DOF",
+      "model_file": "R700/mdn_model_r700.pth",
+      "dataset_file": "R700/dataset_fk.mat",
+      "architecture": {
+        "input_dim": 3,
+        "output_dim": 3,
+        "num_mixtures": 3,
+        "hidden_dim": 256,
+        "activation": "ReLU"
+      },
+      "training": {
+        "epochs": 20,
+        "batch_size": 256,
+        "learning_rate": 0.001,
+        "optimizer": "Adam"
+      },
+      "refinement": {
+        "enabled": true,
+        "method": "Nelder-Mead",
+        "tolerance": 1e-16,
+        "max_iterations": null,
+        "mgd_function": "MGD_R700"
+      },
+      "performance": {
+        "avg_error_mm": null,
+        "avg_time_ms": null
+      }
+    },
+    "UR5": {
+      "name": "UR5",
+      "description": "Universal Robots UR5 - 6 DOF",
+      "model_file": "UR5/mdn_model_UR5_v2_optimized.pth",
+      "dataset_file": "UR5/UR5_dataset.mat",
+      "architecture": {
+        "input_dim": 6,
+        "output_dim": 4,
+        "num_mixtures": 6,
+        "hidden_dim": 128,
+        "activation": "ReLU"
+      },
+      "training": {
+        "epochs": 20,
+        "batch_size": 256,
+        "learning_rate": 0.001,
+        "optimizer": "Adam"
+      },
+      "refinement": {
+        "enabled": true,
+        "method": "Nelder-Mead",
+        "tolerance": 1e-16,
+        "max_iterations": null,
+        "mgd_function": "MGD_UR5"
+      },
+      "performance": {
+        "avg_error_mm": null,
+        "avg_time_ms": null
+      }
+    },
+    "PUMA": {
+      "name": "PUMA",
+      "description": "PUMA 560 - 3 DOF (primeras 3 articulaciones)",
+      "model_file": "PUMA/final_mdn_model_puma.pth",
+      "dataset_file": "PUMA/resultados_python.mat",
+      "architecture": {
+        "input_dim": 3,
+        "output_dim": 3,
+        "num_mixtures": 3,
+        "hidden_dim": 256,
+        "activation": "ReLU"
+      },
+      "training": {
+        "epochs": 20,
+        "batch_size": 256,
+        "learning_rate": 0.001,
+        "optimizer": "Adam"
+      },
+      "refinement": {
+        "enabled": true,
+        "method": "Nelder-Mead",
+        "tolerance": 1e-16,
+        "max_iterations": null,
+        "mgd_function": "MGD_PUMA"
+      },
+      "dh_parameters": {
+        "d3": 0.45,
+        "r4": 0.4
+      },
+      "performance": {
+        "avg_error_mm": null,
+        "avg_time_ms": null
+      }
+    },
+    "ENDO": {
+      "name": "ENDO",
+      "description": "Robot Endoscopio - 5 DOF",
+      "model_file": "ENDO/mdn_model_UNDO.pth",
+      "dataset_file": "ENDO/resultados_python.mat",
+      "architecture": {
+        "input_dim": 6,
+        "output_dim": 5,
+        "num_mixtures": 5,
+        "hidden_dim": 128,
+        "activation": "ReLU"
+      },
+      "training": {
+        "epochs": 20,
+        "batch_size": 256,
+        "learning_rate": 0.001,
+        "optimizer": "Adam"
+      },
+      "refinement": {
+        "enabled": true,
+        "method": "Nelder-Mead",
+        "tolerance": 1e-16,
+        "max_iterations": null,
+        "mgd_function": "MGD_ENDO"
+      },
+      "performance": {
+        "avg_error_mm": null,
+        "avg_time_ms": null
+      }
+    },
+    "SCARA": {
+      "name": "SCARA",
+      "description": "SCARA Robot - 4 DOF",
+      "model_file": "SCARA/mdn_model_scara.pth",
+      "dataset_file": "SCARA/dataset_scara.mat",
+      "architecture": {
+        "input_dim": 3,
+        "output_dim": 4,
+        "num_mixtures": 4,
+        "hidden_dim": 256,
+        "activation": "ReLU"
+      },
+      "training": {
+        "epochs": 20,
+        "batch_size": 256,
+        "learning_rate": 0.001,
+        "optimizer": "Adam"
+      },
+      "refinement": {
+        "enabled": true,
+        "method": "Nelder-Mead",
+        "tolerance": 1e-16,
+        "max_iterations": null,
+        "mgd_function": "MGD_SCARA"
+      },
+      "performance": {
+        "avg_error_mm": null,
+        "avg_time_ms": null
+      }
+    }
+  }
+}

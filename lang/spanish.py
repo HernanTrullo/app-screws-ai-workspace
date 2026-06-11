@@ -1,0 +1,15 @@
+title = "Cinemática inversa: Teoría de tornillos -AI"
+button_screws_theory = "Calcular: CT Tornillos"
+button_IA = "Calcular: AI"
+button_tradicional = "Calcular: Tradicional"
+button_calculate_fk = "Calcular CD-DH"
+button_calculate_fk_screws = "Calcular CD-Tornillos"
+button_add_geometric_parameter = "Agregar"
+lb_numero_articulaciones = "Número de Articulaciones"
+lb_parametros = "Parámetros Geométricos"
+
+nombre_app = "Toornillo-AI APP"
+dialogo_pregunta_ask_ok_cancel = "Are you sure you want to delete this item?"
+error_messaje_raise_diferent_values = "Input vector size is not the same"
+error_empty_values = "List of empty geometric values"
+

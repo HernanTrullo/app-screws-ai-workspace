@@ -1,0 +1,42 @@
+{
+  "name": "Robot 3R Planar",
+  "description": "Robot planar de 3 grados de libertad con articulaciones rotacionales",
+  "dof": 3,
+  "type": "3R",
+  "parameters": {
+    "sigma": {
+      "0": 0,
+      "1": 0,
+      "2": 0
+    },
+    "alpha": {
+      "0": 0,
+      "1": 0,
+      "2": 0
+    },
+    "d": {
+      "0": 0.3,
+      "1": 0.25,
+      "2": 0.2
+    },
+    "theta": {
+      "0": "th1",
+      "1": "th2",
+      "2": "th3"
+    },
+    "r": {
+      "0": 0,
+      "1": 0,
+      "2": 0
+    }
+  },
+  "workspace": {
+    "x_min": -0.15,
+    "x_max": 0.75,
+    "y_min": -0.45,
+    "y_max": 0.45,
+    "z_min": 0,
+    "z_max": 0
+  },
+  "notes": "Robot planar que trabaja en el plano XY. Todas las articulaciones son rotacionales con rangos de [-180°, 180°]."
+}

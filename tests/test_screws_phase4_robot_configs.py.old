@@ -1,0 +1,434 @@
+"""
+Fase 4: Tests para Configuraciones de Robots
+
+Tests completos para validar las configuraciones de los 5 robots
+(PUMA, UR, SCARA, ENDO, R700) incluyendo twists, Hst0, puntos
+característicos y límites articulares.
+
+Author: Hernan Trullo
+Date: November 2025
+"""
+
+import pytest
+import numpy as np
+from core.toolbox.ScrewsTheory.scr.robot_configs import (
+    get_robot_config,
+    list_available_robots,
+    validate_robot_config,
+    RobotConfig
+)
+from core.toolbox.ScrewsTheory.scr.screws_utils import (
+    forward_kinematics_poe,
+    validate_homogeneous_matrix
+)
+
+
+# ============================================================
+# Tests de disponibilidad y registro
+# ============================================================
+
+class TestRobotRegistry:
+    """Tests para el registro de robots disponibles"""
+    
+    def test_list_available_robots(self):
+        """Verificar que se listan los 5 robots"""
+        robots = list_available_robots()
+        
+        assert len(robots) == 5
+        assert 'PUMA' in robots
+        assert 'UR' in robots
+        assert 'SCARA' in robots
+        assert 'ENDO' in robots
+        assert 'R700' in robots
+    
+    def test_get_robot_config_valid(self):
+        """Obtener configuración de robot válido"""
+        config = get_robot_config('PUMA')
+        
+        assert isinstance(config, RobotConfig)
+        assert config.name == 'PUMA'
+        assert config.n_joints == 6
+    
+    def test_get_robot_config_invalid(self):
+        """Intentar obtener robot inexistente debe fallar"""
+        with pytest.raises(KeyError):
+            get_robot_config('ROBOT_INEXISTENTE')
+
+
+# ============================================================
+# Tests para PUMA 6DOF
+# ============================================================
+
+class TestPumaConfig:
+    """Tests para configuración del robot PUMA"""
+    
+    @pytest.fixture
+    def puma(self):
+        return get_robot_config('PUMA')
+    
+    def test_puma_basic_properties(self, puma):
+        """Verificar propiedades básicas del PUMA"""
+        assert puma.n_joints == 6
+        assert len(puma.joint_types) == 6
+        assert all(jt == 'R' for jt in puma.joint_types)
+    
+    def test_puma_twist_shape(self, puma):
+        """Verificar forma de la matriz de twists"""
+        assert puma.twist.shape == (6, 6)
+        
+        # Verificar que cada twist tiene norma razonable
+        for i in range(6):
+            twist_norm = np.linalg.norm(puma.twist[:, i])
+            assert 0.1 < twist_norm < 10.0, f"Twist {i} tiene norma inusual: {twist_norm}"
+    
+    def test_puma_hst0_valid(self, puma):
+        """Verificar que Hst0 es una matriz homogénea válida"""
+        assert puma.hst0.shape == (4, 4)
+        assert validate_homogeneous_matrix(puma.hst0)
+        
+        # La última fila debe ser [0, 0, 0, 1]
+        assert np.allclose(puma.hst0[3, :], [0, 0, 0, 1])
+    
+    def test_puma_characteristic_points(self, puma):
+        """Verificar puntos característicos del PUMA"""
+        points = puma.characteristic_points
+        
+        assert 'po' in points  # Origen
+        assert 'pk' in points  # Shoulder
+        assert 'pr' in points  # Elbow
+        assert 'pf' in points  # Wrist/End-effector
+        
+        # Verificar que son arrays 3D
+        for key, point in points.items():
+            assert point.shape == (3,), f"Punto {key} tiene forma incorrecta"
+    
+    def test_puma_joint_limits(self, puma):
+        """Verificar límites articulares del PUMA"""
+        assert len(puma.joint_limits) == 6
+        
+        for i, (lo, hi) in enumerate(puma.joint_limits):
+            assert lo < hi, f"Joint {i}: límite inferior >= superior"
+            assert lo >= -2*np.pi, f"Joint {i}: límite inferior demasiado bajo"
+            assert hi <= 2*np.pi, f"Joint {i}: límite superior demasiado alto"
+    
+    def test_puma_fk_home_position(self, puma):
+        """FK en configuración home debe dar Hst0"""
+        q_home = np.zeros(6)
+        TwMag = np.vstack([puma.twist, q_home])
+        
+        H_result = forward_kinematics_poe(TwMag) @ puma.hst0
+        
+        assert np.allclose(H_result, puma.hst0, atol=1e-10)
+
+
+# ============================================================
+# Tests para UR 6DOF
+# ============================================================
+
+class TestURConfig:
+    """Tests para configuración del robot UR"""
+    
+    @pytest.fixture
+    def ur(self):
+        return create_ur_config()
+    
+    def test_ur_basic_properties(self, ur):
+        """Verificar propiedades básicas del UR"""
+        assert ur.name == "UR"
+        assert ur.n_joints == 6
+        assert all(jt == 'rot' for jt in ur.joint_types)
+    
+    def test_ur_twist_shape(self, ur):
+        """Verificar forma de la matriz de twists"""
+        assert ur.twist.shape == (6, 6)
+    
+    def test_ur_characteristic_points(self, ur):
+        """UR tiene puntos adicionales (pg, pp)"""
+        points = ur.characteristic_points
+        
+        assert 'po' in points
+        assert 'pk' in points
+        assert 'pr' in points
+        assert 'pf' in points
+        assert 'pg' in points  # Punto característico adicional
+        assert 'pp' in points  # Punto característico adicional
+    
+    def test_ur_hst0_valid(self, ur):
+        """Verificar Hst0 del UR"""
+        assert validate_homogeneous_matrix(ur.hst0)
+        assert np.allclose(ur.hst0[3, :], [0, 0, 0, 1])
+    
+    def test_ur_fk_home_position(self, ur):
+        """FK en home debe dar Hst0"""
+        q_home = np.zeros(6)
+        TwMag = np.vstack([ur.twist, q_home])
+        
+        H_result = forward_kinematics_poe(TwMag) @ ur.hst0
+        
+        assert np.allclose(H_result, ur.hst0, atol=1e-10)
+
+
+# ============================================================
+# Tests para SCARA 4DOF
+# ============================================================
+
+class TestSCARAConfig:
+    """Tests para configuración del robot SCARA"""
+    
+    @pytest.fixture
+    def scara(self):
+        return create_scara_config()
+    
+    def test_scara_basic_properties(self, scara):
+        """Verificar propiedades básicas del SCARA"""
+        assert scara.name == "SCARA"
+        assert scara.n_joints == 4
+        
+        # SCARA: RRT + R (2 revolute, 1 prismatic, 1 revolute)
+        assert scara.joint_types == ['rot', 'rot', 'tra', 'rot']
+    
+    def test_scara_twist_shape(self, scara):
+        """Verificar forma de la matriz de twists"""
+        assert scara.twist.shape == (6, 4)
+    
+    def test_scara_prismatic_joint(self, scara):
+        """Verificar que la articulación 3 es prismática"""
+        # Para articulación prismática, w (componentes 3-5) debe ser cero
+        w3 = scara.twist[3:6, 2]
+        assert np.allclose(w3, [0, 0, 0], atol=1e-10)
+        
+        # v3 no debe ser cero
+        v3 = scara.twist[0:3, 2]
+        assert np.linalg.norm(v3) > 0.1
+    
+    def test_scara_joint_limits(self, scara):
+        """SCARA tiene límites especiales para la prismática"""
+        assert len(scara.joint_limits) == 4
+        
+        # Joint 3 (prismática) tiene límite (0, 0) en la configuración original
+        assert scara.joint_limits[2] == (0, 0)
+    
+    def test_scara_fk_home_position(self, scara):
+        """FK en home debe dar Hst0"""
+        q_home = np.zeros(4)
+        TwMag = np.vstack([scara.twist, q_home])
+        
+        H_result = forward_kinematics_poe(TwMag) @ scara.hst0
+        
+        assert np.allclose(H_result, scara.hst0, atol=1e-10)
+
+
+# ============================================================
+# Tests para ENDO 4DOF
+# ============================================================
+
+class TestENDOConfig:
+    """Tests para configuración del robot ENDO (endoscópico)"""
+    
+    @pytest.fixture
+    def endo(self):
+        return create_endo_config()
+    
+    def test_endo_basic_properties(self, endo):
+        """Verificar propiedades básicas del ENDO"""
+        assert endo.name == "ENDO"
+        assert endo.n_joints == 4
+        
+        # ENDO: RRR + T (3 revolute, 1 prismatic)
+        assert endo.joint_types == ['rot', 'rot', 'rot', 'tra']
+    
+    def test_endo_twist_shape(self, endo):
+        """Verificar forma de la matriz de twists"""
+        assert endo.twist.shape == (6, 4)
+    
+    def test_endo_prismatic_joint(self, endo):
+        """Verificar que la articulación 4 es prismática"""
+        w4 = endo.twist[3:6, 3]
+        assert np.allclose(w4, [0, 0, 0], atol=1e-10)
+        
+        v4 = endo.twist[0:3, 3]
+        assert np.linalg.norm(v4) > 0.1
+    
+    def test_endo_joint_limits(self, endo):
+        """ENDO tiene límite especial para la prismática"""
+        assert len(endo.joint_limits) == 4
+        
+        # Joint 4 (prismática) tiene límite (-0.5, 0.5)
+        assert endo.joint_limits[3] == (-0.5, 0.5)
+    
+    def test_endo_fk_home_position(self, endo):
+        """FK en home debe dar Hst0"""
+        q_home = np.zeros(4)
+        TwMag = np.vstack([endo.twist, q_home])
+        
+        H_result = forward_kinematics_poe(TwMag) @ endo.hst0
+        
+        assert np.allclose(H_result, endo.hst0, atol=1e-10)
+
+
+# ============================================================
+# Tests para R700 5DOF
+# ============================================================
+
+class TestR700Config:
+    """Tests para configuración del robot R700"""
+    
+    @pytest.fixture
+    def r700(self):
+        return create_r700_config()
+    
+    def test_r700_basic_properties(self, r700):
+        """Verificar propiedades básicas del R700"""
+        assert r700.name == "R700"
+        assert r700.n_joints == 5
+        assert all(jt == 'rot' for jt in r700.joint_types)
+    
+    def test_r700_twist_shape(self, r700):
+        """Verificar forma de la matriz de twists"""
+        assert r700.twist.shape == (6, 5)
+    
+    def test_r700_characteristic_points(self, r700):
+        """R700 tiene configuración 5R"""
+        points = r700.characteristic_points
+        
+        assert 'po' in points
+        assert 'pf' in points
+        assert 'pp' in points
+        
+        # Verificar dimensiones
+        assert points['po'].shape == (3,)
+        assert points['pf'].shape == (3,)
+        assert points['pp'].shape == (3,)
+    
+    def test_r700_hst0_valid(self, r700):
+        """Verificar Hst0 del R700"""
+        assert validate_homogeneous_matrix(r700.hst0)
+        assert np.allclose(r700.hst0[3, :], [0, 0, 0, 1])
+    
+    def test_r700_fk_home_position(self, r700):
+        """FK en home debe dar Hst0"""
+        q_home = np.zeros(5)
+        TwMag = np.vstack([r700.twist, q_home])
+        
+        H_result = forward_kinematics_poe(TwMag) @ r700.hst0
+        
+        assert np.allclose(H_result, r700.hst0, atol=1e-10)
+
+
+# ============================================================
+# Tests de integración entre robots
+# ============================================================
+
+class TestRobotComparison:
+    """Tests comparativos entre diferentes robots"""
+    
+    def test_all_robots_have_valid_twists(self):
+        """Todos los robots deben tener twists válidos"""
+        for robot_name in list_available_robots():
+            config = get_robot_config(robot_name)
+            
+            # Verificar shape
+            assert config.twist.shape == (6, config.n_joints)
+            
+            # Verificar que no hay NaN o Inf
+            assert np.all(np.isfinite(config.twist))
+    
+    def test_all_robots_have_valid_hst0(self):
+        """Todos los robots deben tener Hst0 válido"""
+        for robot_name in list_available_robots():
+            config = get_robot_config(robot_name)
+            
+            assert validate_homogeneous_matrix(config.hst0)
+    
+    def test_robot_axes_are_unit_vectors(self):
+        """Los ejes de las articulaciones deben ser unitarios"""
+        for robot_name in list_available_robots():
+            config = get_robot_config(robot_name)
+            
+            for i in range(config.n_joints):
+                axis = config.axes[:, i]
+                norm = np.linalg.norm(axis)
+                assert np.isclose(norm, 1.0, atol=1e-10), \
+                    f"{robot_name} joint {i}: axis norm = {norm}"
+    
+    def test_revolute_joints_have_nonzero_omega(self):
+        """Articulaciones revolute deben tener w != 0"""
+        for robot_name in list_available_robots():
+            config = get_robot_config(robot_name)
+            
+            for i in range(config.n_joints):
+                if config.joint_types[i] == 'rot':
+                    w = config.twist[3:6, i]
+                    norm_w = np.linalg.norm(w)
+                    assert norm_w > 0.1, \
+                        f"{robot_name} joint {i}: revolute joint has w~=0"
+    
+    def test_prismatic_joints_have_zero_omega(self):
+        """Articulaciones prismáticas deben tener w = 0"""
+        for robot_name in list_available_robots():
+            config = get_robot_config(robot_name)
+            
+            for i in range(config.n_joints):
+                if config.joint_types[i] == 'tra':
+                    w = config.twist[3:6, i]
+                    assert np.allclose(w, [0, 0, 0], atol=1e-10), \
+                        f"{robot_name} joint {i}: prismatic joint has w!=0"
+
+
+# ============================================================
+# Tests de FK con configuraciones aleatorias
+# ============================================================
+
+class TestFKRandomConfigurations:
+    """Tests de FK con configuraciones articulares aleatorias"""
+    
+    @pytest.mark.parametrize("robot_name", list_available_robots())
+    def test_fk_random_configs(self, robot_name):
+        """FK debe dar resultados válidos para configuraciones aleatorias"""
+        config = get_robot_config(robot_name)
+        np.random.seed(42)
+        
+        for _ in range(10):
+            # Generar configuración aleatoria dentro de los límites
+            q = np.array([
+                np.random.uniform(lo, hi) 
+                for lo, hi in config.joint_limits
+            ])
+            
+            # Aplicar FK
+            TwMag = np.vstack([config.twist, q])
+            H_result = forward_kinematics_poe(TwMag) @ config.hst0
+            
+            # Verificar que es una matriz homogénea válida
+            assert validate_homogeneous_matrix(H_result), \
+                f"{robot_name}: FK no generó matriz homogénea válida"
+            
+            # Verificar que la posición es finita
+            p = H_result[:3, 3]
+            assert np.all(np.isfinite(p)), \
+                f"{robot_name}: FK generó posición no finita"
+
+
+# ============================================================
+# Tests de performance
+# ============================================================
+
+class TestPerformanceConfigs:
+    """Tests de rendimiento para las configuraciones"""
+    
+    def test_config_loading_performance(self):
+        """Cargar configuraciones debe ser rápido"""
+        import time
+        
+        start = time.perf_counter()
+        for _ in range(100):
+            for robot_name in list_available_robots():
+                get_robot_config(robot_name)
+        elapsed = time.perf_counter() - start
+        
+        avg_time_ms = (elapsed / 500) * 1000  # 100 iter * 5 robots
+        assert avg_time_ms < 1.0, f"Config loading demasiado lento: {avg_time_ms:.3f} ms"
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v", "--tb=short"])
