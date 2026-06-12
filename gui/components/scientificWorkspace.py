@@ -1,0 +1,608 @@
+"""Integrated Screws workspace for FK, IK, Jacobian and manipulability."""
+
+from __future__ import annotations
+
+from queue import Empty, Queue
+from threading import Thread
+import time
+import tkinter as tk
+from tkinter import messagebox, ttk
+
+import numpy as np
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.figure import Figure
+
+from core.robotics import (
+    ConfigurationAnalysis,
+    IKAnalysis,
+    RobotSpec,
+    analyze_configuration,
+    analyze_inverse_kinematics,
+    poe_to_khalil,
+)
+from gui.state import ApplicationState
+from gui.utl.style import COLORS, FONTS
+
+
+class ScientificWorkspace(ttk.Frame):
+    """Dense engineering workspace backed by the canonical Screws API."""
+
+    def __init__(self, parent, app_state: ApplicationState):
+        super().__init__(parent, style="App.TFrame")
+        self.app_state = app_state
+        self.robot: RobotSpec = app_state.robot
+        self.joint_entries: list[ttk.Entry] = []
+        self.current_analysis: ConfigurationAnalysis | None = None
+        self.current_ik: IKAnalysis | None = None
+        self._busy = False
+
+        self._build_layout()
+        self.app_state.subscribe_robot(self._on_robot_changed)
+
+    def _build_layout(self) -> None:
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
+
+        action_bar = ttk.Frame(self, style="Surface.TFrame", padding=(14, 10))
+        action_bar.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        action_bar.columnconfigure(5, weight=1)
+
+        ttk.Label(action_bar, text="Análisis Screws", style="Surface.Section.TLabel").grid(
+            row=0, column=0, padx=(0, 16)
+        )
+        self.fk_button = ttk.Button(
+            action_bar,
+            text="Calcular FK",
+            style="Primary.TButton",
+            command=self.calculate_fk,
+        )
+        self.fk_button.grid(row=0, column=1, padx=4)
+        self.ik_button = ttk.Button(
+            action_bar,
+            text="Resolver IK",
+            style="Secondary.TButton",
+            command=self.calculate_ik,
+        )
+        self.ik_button.grid(row=0, column=2, padx=4)
+        ttk.Button(
+            action_bar,
+            text="Convertir a Khalil",
+            style="Secondary.TButton",
+            command=self.convert_to_khalil,
+        ).grid(row=0, column=3, padx=4)
+        ttk.Button(
+            action_bar,
+            text="Restablecer",
+            style="Secondary.TButton",
+            command=self.reset_configuration,
+        ).grid(row=0, column=4, padx=4)
+        self.analysis_state = ttk.Label(
+            action_bar,
+            text="",
+            style="Surface.Muted.TLabel",
+        )
+        self.analysis_state.grid(row=0, column=5, sticky="e")
+
+        self.panes = ttk.Panedwindow(self, orient="horizontal")
+        self.panes.grid(row=1, column=0, sticky="nsew")
+
+        inspector = ttk.Frame(self.panes, style="Surface.TFrame", padding=10, width=390)
+        results = ttk.Frame(self.panes, style="Surface.TFrame", padding=10)
+        self.panes.add(inspector)
+        self.panes.add(results)
+
+        self._build_inspector(inspector)
+        self._build_results(results)
+
+    def _build_inspector(self, parent: ttk.Frame) -> None:
+        parent.rowconfigure(1, weight=1)
+        parent.columnconfigure(0, weight=1)
+        ttk.Label(parent, text="Inspector del robot", style="Surface.Section.TLabel").grid(
+            row=0, column=0, sticky="w", pady=(0, 8)
+        )
+
+        self.inspector_tabs = ttk.Notebook(parent)
+        self.inspector_tabs.grid(row=1, column=0, sticky="nsew")
+
+        self.joints_tab = ttk.Frame(self.inspector_tabs, style="Surface.TFrame", padding=12)
+        self.geometry_tab = ttk.Frame(self.inspector_tabs, style="Surface.TFrame", padding=8)
+        self.khalil_tab = ttk.Frame(self.inspector_tabs, style="Surface.TFrame", padding=8)
+        self.home_tab = ttk.Frame(self.inspector_tabs, style="Surface.TFrame", padding=12)
+        self.inspector_tabs.add(self.joints_tab, text="Articulaciones")
+        self.inspector_tabs.add(self.geometry_tab, text="Geometría")
+        self.inspector_tabs.add(self.khalil_tab, text="Khalil")
+        self.inspector_tabs.add(self.home_tab, text="Hst0")
+
+        self.joints_tab.columnconfigure(1, weight=1)
+
+        geometry_columns = ("joint", "px", "py", "pz", "wx", "wy", "wz")
+        self.geometry_tree = ttk.Treeview(
+            self.geometry_tab,
+            columns=geometry_columns,
+            show="headings",
+            height=10,
+        )
+        for column in geometry_columns:
+            self.geometry_tree.heading(column, text=column.upper())
+            self.geometry_tree.column(column, width=58, anchor="center", stretch=True)
+        self.geometry_tree.pack(fill="both", expand=True)
+
+        self.khalil_tab.rowconfigure(1, weight=1)
+        self.khalil_tab.columnconfigure(0, weight=1)
+        self.khalil_status = ttk.Label(
+            self.khalil_tab,
+            text="Conversión pendiente",
+            style="Surface.Muted.TLabel",
+            wraplength=340,
+        )
+        self.khalil_status.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        khalil_columns = ("joint", "sigma", "alpha", "d", "theta", "r")
+        self.khalil_tree = ttk.Treeview(
+            self.khalil_tab,
+            columns=khalil_columns,
+            show="headings",
+            height=9,
+        )
+        for column in khalil_columns:
+            self.khalil_tree.heading(column, text=column.upper())
+            self.khalil_tree.column(column, width=62, anchor="center", stretch=True)
+        self.khalil_tree.grid(row=1, column=0, sticky="nsew")
+
+        self.home_text = tk.Text(
+            self.home_tab,
+            height=10,
+            wrap="none",
+            font=FONTS["matrix"],
+            background=COLORS["matrix"],
+            foreground=COLORS["text"],
+            relief="flat",
+            padx=10,
+            pady=10,
+        )
+        self.home_text.pack(fill="both", expand=True)
+        self.home_text.configure(state="disabled")
+
+    def _build_results(self, parent: ttk.Frame) -> None:
+        parent.rowconfigure(1, weight=1)
+        parent.columnconfigure(0, weight=1)
+        ttk.Label(parent, text="Resultados científicos", style="Surface.Section.TLabel").grid(
+            row=0, column=0, sticky="w", pady=(0, 8)
+        )
+
+        self.result_tabs = ttk.Notebook(parent)
+        self.result_tabs.grid(row=1, column=0, sticky="nsew")
+
+        self.summary_tab = ttk.Frame(self.result_tabs, style="Surface.TFrame", padding=10)
+        self.ik_tab = ttk.Frame(self.result_tabs, style="Surface.TFrame", padding=10)
+        self.jacobian_tab = ttk.Frame(self.result_tabs, style="Surface.TFrame", padding=10)
+        self.manipulability_tab = ttk.Frame(self.result_tabs, style="Surface.TFrame", padding=10)
+        self.log_tab = ttk.Frame(self.result_tabs, style="Surface.TFrame", padding=10)
+        self.result_tabs.add(self.summary_tab, text="Resumen")
+        self.result_tabs.add(self.ik_tab, text="IK")
+        self.result_tabs.add(self.jacobian_tab, text="Jacobiano")
+        self.result_tabs.add(self.manipulability_tab, text="Manipulabilidad")
+        self.result_tabs.add(self.log_tab, text="Log")
+
+        self._build_summary_tab()
+        self._build_ik_tab()
+        self._build_jacobian_tab()
+        self._build_manipulability_tab()
+        self._build_log_tab()
+
+    def _build_summary_tab(self) -> None:
+        self.summary_tab.rowconfigure(1, weight=1)
+        self.summary_tab.columnconfigure(0, weight=1)
+
+        metrics = ttk.Frame(self.summary_tab, style="Surface.TFrame")
+        metrics.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        for column in range(4):
+            metrics.columnconfigure(column, weight=1)
+
+        self.position_label = self._metric(metrics, 0, "TCP", "x=0  y=0  z=0")
+        self.manip_label = self._metric(metrics, 1, "Manipulabilidad", "0")
+        self.dimension_label = self._metric(metrics, 2, "Dimensión efectiva", "0")
+        self.frame_label = self._metric(metrics, 3, "Marco", "space")
+
+        self.robot_figure = Figure(figsize=(7, 4.8), dpi=100, facecolor=COLORS["surface"])
+        self.robot_axis = self.robot_figure.add_subplot(111, projection="3d")
+        self.robot_canvas = FigureCanvasTkAgg(self.robot_figure, master=self.summary_tab)
+        self.robot_canvas.get_tk_widget().grid(row=1, column=0, sticky="nsew")
+
+    def _metric(self, parent: ttk.Frame, column: int, title: str, value: str) -> ttk.Label:
+        frame = ttk.Frame(parent, style="Surface.TFrame", padding=(10, 5))
+        frame.grid(row=0, column=column, sticky="ew", padx=3)
+        ttk.Label(frame, text=title, style="Surface.Muted.TLabel").pack(anchor="w")
+        label = ttk.Label(frame, text=value, style="Surface.Section.TLabel")
+        label.pack(anchor="w")
+        return label
+
+    def _build_ik_tab(self) -> None:
+        self.ik_tab.rowconfigure(0, weight=3)
+        self.ik_tab.rowconfigure(1, weight=2)
+        self.ik_tab.columnconfigure(0, weight=1)
+
+        self.ik_tree = ttk.Treeview(self.ik_tab, show="headings")
+        self.ik_tree.grid(row=0, column=0, sticky="nsew")
+        scrollbar = ttk.Scrollbar(self.ik_tab, orient="vertical", command=self.ik_tree.yview)
+        scrollbar.grid(row=0, column=1, sticky="ns")
+        self.ik_tree.configure(yscrollcommand=scrollbar.set)
+
+        self.ik_figure = Figure(figsize=(7, 2.6), dpi=100, facecolor=COLORS["surface"])
+        self.ik_axis = self.ik_figure.add_subplot(111)
+        self.ik_canvas = FigureCanvasTkAgg(self.ik_figure, master=self.ik_tab)
+        self.ik_canvas.get_tk_widget().grid(row=1, column=0, columnspan=2, sticky="nsew", pady=(8, 0))
+
+    def _build_jacobian_tab(self) -> None:
+        self.jacobian_text = tk.Text(
+            self.jacobian_tab,
+            wrap="none",
+            font=FONTS["matrix"],
+            background=COLORS["matrix"],
+            foreground=COLORS["text"],
+            relief="flat",
+            padx=12,
+            pady=12,
+        )
+        y_scroll = ttk.Scrollbar(self.jacobian_tab, orient="vertical", command=self.jacobian_text.yview)
+        x_scroll = ttk.Scrollbar(self.jacobian_tab, orient="horizontal", command=self.jacobian_text.xview)
+        self.jacobian_text.configure(yscrollcommand=y_scroll.set, xscrollcommand=x_scroll.set)
+        self.jacobian_text.grid(row=0, column=0, sticky="nsew")
+        y_scroll.grid(row=0, column=1, sticky="ns")
+        x_scroll.grid(row=1, column=0, sticky="ew")
+        self.jacobian_tab.rowconfigure(0, weight=1)
+        self.jacobian_tab.columnconfigure(0, weight=1)
+
+    def _build_manipulability_tab(self) -> None:
+        self.manip_figure = Figure(figsize=(7, 4), dpi=100, facecolor=COLORS["surface"])
+        self.manip_axis = self.manip_figure.add_subplot(111)
+        self.manip_canvas = FigureCanvasTkAgg(self.manip_figure, master=self.manipulability_tab)
+        self.manip_canvas.get_tk_widget().pack(fill="both", expand=True)
+
+    def _build_log_tab(self) -> None:
+        self.log_text = tk.Text(
+            self.log_tab,
+            wrap="word",
+            font=FONTS["matrix"],
+            background=COLORS["matrix"],
+            foreground=COLORS["text"],
+            relief="flat",
+            padx=12,
+            pady=12,
+        )
+        self.log_text.pack(fill="both", expand=True)
+        self.log_text.tag_configure("success", foreground=COLORS["success"])
+        self.log_text.tag_configure("warning", foreground=COLORS["warning"])
+        self.log_text.tag_configure("error", foreground=COLORS["danger"])
+
+    def _on_robot_changed(self, robot: RobotSpec) -> None:
+        self.robot = robot
+        self._populate_joint_inputs()
+        self._populate_geometry()
+        self._set_matrix_text(self.home_text, robot.hst0)
+        self._clear_khalil()
+        self._configure_ik_columns()
+        self.calculate_fk()
+
+    def _populate_joint_inputs(self) -> None:
+        for widget in self.joints_tab.winfo_children():
+            widget.destroy()
+        self.joint_entries.clear()
+
+        ttk.Label(self.joints_tab, text="Joint", style="Surface.Muted.TLabel").grid(
+            row=0, column=0, sticky="w", padx=4, pady=(0, 6)
+        )
+        ttk.Label(self.joints_tab, text="Valor", style="Surface.Muted.TLabel").grid(
+            row=0, column=1, sticky="w", padx=4, pady=(0, 6)
+        )
+        ttk.Label(self.joints_tab, text="Unidad", style="Surface.Muted.TLabel").grid(
+            row=0, column=2, sticky="w", padx=4, pady=(0, 6)
+        )
+
+        for i, joint_type in enumerate(self.robot.joint_types):
+            ttk.Label(self.joints_tab, text=f"q{i + 1} ({joint_type})").grid(
+                row=i + 1, column=0, sticky="w", padx=4, pady=4
+            )
+            entry = ttk.Entry(self.joints_tab)
+            entry.insert(0, "0.0")
+            entry.grid(row=i + 1, column=1, sticky="ew", padx=4, pady=4)
+            entry.bind("<Return>", lambda _event: self.calculate_fk())
+            self.joint_entries.append(entry)
+            ttk.Label(
+                self.joints_tab,
+                text="rad" if joint_type == "R" else "m",
+                style="Surface.Muted.TLabel",
+            ).grid(row=i + 1, column=2, sticky="w", padx=4)
+
+    def _populate_geometry(self) -> None:
+        self.geometry_tree.delete(*self.geometry_tree.get_children())
+        for i in range(self.robot.dof):
+            values = [f"q{i + 1}"]
+            values.extend(f"{value:.4f}" for value in self.robot.points[:, i])
+            values.extend(f"{value:.4f}" for value in self.robot.axes[:, i])
+            self.geometry_tree.insert("", "end", values=values)
+
+    def _configure_ik_columns(self) -> None:
+        columns = [f"q{i + 1}" for i in range(self.robot.dof)]
+        columns.extend(["pos_error", "rot_error", "manip", "status"])
+        self.ik_tree.configure(columns=columns)
+        for column in columns:
+            self.ik_tree.heading(column, text=column.replace("_", " ").upper())
+            width = 88 if column.startswith("q") else 112
+            self.ik_tree.column(column, width=width, anchor="center", stretch=True)
+        self.ik_tree.delete(*self.ik_tree.get_children())
+
+    def _read_q(self) -> np.ndarray:
+        values = []
+        for i, entry in enumerate(self.joint_entries):
+            try:
+                entry.configure(style="TEntry")
+                values.append(float(entry.get()))
+            except ValueError as exc:
+                entry.configure(style="Invalid.TEntry")
+                raise ValueError(f"q{i + 1} no es numérico") from exc
+        return np.asarray(values, dtype=float)
+
+    def reset_configuration(self) -> None:
+        for entry in self.joint_entries:
+            entry.delete(0, tk.END)
+            entry.insert(0, "0.0")
+            entry.configure(style="TEntry")
+        self.calculate_fk()
+
+    def calculate_fk(self) -> None:
+        try:
+            started = time.perf_counter()
+            analysis = analyze_configuration(self.robot, self._read_q())
+            self._show_configuration(analysis)
+            elapsed = time.perf_counter() - started
+            self.app_state.set_ready("FK y Jacobiano actualizados", elapsed)
+            self.analysis_state.configure(text=f"Actualizado en {elapsed * 1000:.1f} ms")
+            self._log("FK, Jacobiano y manipulabilidad actualizados", "success")
+        except Exception as exc:
+            self.app_state.set_error(str(exc))
+            self._log(str(exc), "error")
+            messagebox.showerror("Análisis Screws", str(exc), parent=self)
+
+    def calculate_ik(self) -> None:
+        if self.current_analysis is None or self._busy:
+            return
+        target = self.current_analysis.pose.copy()
+        self._run_async(
+            "Resolviendo cinemática inversa...",
+            lambda: analyze_inverse_kinematics(self.robot, target),
+            self._show_ik,
+        )
+
+    def convert_to_khalil(self) -> None:
+        if self._busy:
+            return
+        self._run_async(
+            "Convirtiendo POE a Khalil-Kleinfinger...",
+            lambda: poe_to_khalil(self.robot, samples=100, seed=42, tolerance=1e-8),
+            self._show_khalil,
+        )
+
+    def _run_async(self, message: str, operation, callback) -> None:
+        self._busy = True
+        self.fk_button.configure(state="disabled")
+        self.ik_button.configure(state="disabled")
+        self.app_state.set_busy(message)
+        started = time.perf_counter()
+        events = Queue()
+
+        def worker() -> None:
+            try:
+                result = operation()
+                events.put(("result", result))
+            except Exception as exc:
+                events.put(("error", exc))
+
+        Thread(target=worker, daemon=True).start()
+        self.after(25, self._poll_async, events, callback, started)
+
+    def _poll_async(self, events: Queue, callback, started: float) -> None:
+        try:
+            kind, payload = events.get_nowait()
+        except Empty:
+            self.after(25, self._poll_async, events, callback, started)
+            return
+        if kind == "result":
+            self._finish_async(callback, payload, started)
+        else:
+            self._fail_async(payload)
+
+    def _finish_async(self, callback, result, started: float) -> None:
+        self._busy = False
+        self.fk_button.configure(state="normal")
+        self.ik_button.configure(state="normal")
+        callback(result)
+        self.app_state.set_ready("Operación completada", time.perf_counter() - started)
+
+    def _fail_async(self, error: Exception) -> None:
+        self._busy = False
+        self.fk_button.configure(state="normal")
+        self.ik_button.configure(state="normal")
+        self.app_state.set_error(str(error))
+        self._log(str(error), "error")
+        messagebox.showerror("Análisis Screws", str(error), parent=self)
+
+    def _show_configuration(self, analysis: ConfigurationAnalysis) -> None:
+        self.current_analysis = analysis
+        position = analysis.pose[:3, 3]
+        self.position_label.configure(
+            text=f"x={position[0]:.4f}  y={position[1]:.4f}  z={position[2]:.4f}"
+        )
+        self.manip_label.configure(text=f"{analysis.manipulability.value:.6g}")
+        self.dimension_label.configure(text=str(analysis.manipulability.effective_dimension))
+        self.frame_label.configure(text=analysis.manipulability.jacobian_frame)
+        self._set_matrix_text(self.jacobian_text, analysis.jacobian)
+        self._plot_robot(analysis)
+        self._plot_singular_values(analysis)
+
+    def _plot_robot(self, analysis: ConfigurationAnalysis) -> None:
+        axis = self.robot_axis
+        axis.clear()
+        points = analysis.joint_positions
+        axis.plot(points[0], points[1], points[2], "-o", color=COLORS["primary"], linewidth=2)
+        axis.scatter(
+            [points[0, -1]],
+            [points[1, -1]],
+            [points[2, -1]],
+            color=COLORS["danger"],
+            s=45,
+            label="TCP",
+        )
+        for i in range(self.robot.dof):
+            origin = points[:, i]
+            direction = analysis.joint_axes[:, i]
+            axis.quiver(
+                origin[0],
+                origin[1],
+                origin[2],
+                direction[0],
+                direction[1],
+                direction[2],
+                length=0.08,
+                color=COLORS["warning"],
+                normalize=True,
+            )
+        axis.set_xlabel("X [m]")
+        axis.set_ylabel("Y [m]")
+        axis.set_zlabel("Z [m]")
+        axis.set_title(f"{self.robot.name} · configuración actual", fontsize=10)
+        axis.grid(True, alpha=0.25)
+        self._equalize_3d(axis, points)
+        self.robot_figure.tight_layout()
+        self.robot_canvas.draw_idle()
+
+    @staticmethod
+    def _equalize_3d(axis, points: np.ndarray) -> None:
+        minimum = np.min(points, axis=1)
+        maximum = np.max(points, axis=1)
+        center = (minimum + maximum) / 2
+        radius = max(float(np.max(maximum - minimum)) / 2, 0.1)
+        axis.set_xlim(center[0] - radius, center[0] + radius)
+        axis.set_ylim(center[1] - radius, center[1] + radius)
+        axis.set_zlim(center[2] - radius, center[2] + radius)
+
+    def _plot_singular_values(self, analysis: ConfigurationAnalysis) -> None:
+        axis = self.manip_axis
+        axis.clear()
+        singular_values = analysis.manipulability.singular_values
+        axis.bar(
+            np.arange(1, len(singular_values) + 1),
+            singular_values,
+            color=COLORS["primary"],
+        )
+        axis.axhline(
+            analysis.manipulability.tolerance,
+            color=COLORS["danger"],
+            linestyle="--",
+            linewidth=1,
+            label="Tolerancia SVD",
+        )
+        axis.set_title(
+            f"Valores singulares · w={analysis.manipulability.value:.6g}",
+            fontsize=11,
+        )
+        axis.set_xlabel("Índice")
+        axis.set_ylabel("σ")
+        axis.grid(axis="y", alpha=0.25)
+        axis.legend(loc="upper right")
+        self.manip_figure.tight_layout()
+        self.manip_canvas.draw_idle()
+
+    def _show_ik(self, analysis: IKAnalysis) -> None:
+        self.current_ik = analysis
+        self.ik_tree.delete(*self.ik_tree.get_children())
+        for i, solution in enumerate(analysis.solutions):
+            values = [f"{value:.6f}" for value in solution]
+            values.extend(
+                [
+                    f"{analysis.position_errors[i]:.3e}",
+                    f"{analysis.orientation_errors[i]:.3e}",
+                    f"{analysis.manipulability[i]:.5g}",
+                    str(analysis.status[i]),
+                ]
+            )
+            tags = ("valid",) if analysis.valid_mask[i] else ("invalid",)
+            self.ik_tree.insert("", "end", values=values, tags=tags)
+        self.ik_tree.tag_configure("valid", foreground=COLORS["success"])
+        self.ik_tree.tag_configure("invalid", foreground=COLORS["danger"])
+
+        axis = self.ik_axis
+        axis.clear()
+        indices = np.arange(1, len(analysis.solutions) + 1)
+        axis.bar(indices, analysis.position_errors * 1000.0, color=COLORS["primary"], label="Error [mm]")
+        axis.set_xlabel("Solución IK")
+        axis.set_ylabel("Error posición [mm]")
+        axis.grid(axis="y", alpha=0.25)
+        second_axis = axis.twinx()
+        second_axis.plot(
+            indices,
+            analysis.manipulability,
+            color=COLORS["warning"],
+            marker="o",
+            label="Manipulabilidad",
+        )
+        second_axis.set_ylabel("Manipulabilidad")
+        self.ik_figure.tight_layout()
+        self.ik_canvas.draw_idle()
+        self.result_tabs.select(self.ik_tab)
+        self._log(
+            f"IK: {int(np.sum(analysis.valid_mask))} soluciones válidas de {len(analysis.solutions)}",
+            "success",
+        )
+
+    def _show_khalil(self, result) -> None:
+        model = result.khalil_model
+        self.khalil_tree.delete(*self.khalil_tree.get_children())
+        if model is None:
+            self.khalil_status.configure(text="No se produjo un modelo Khalil")
+            return
+
+        for i in range(model.dof):
+            self.khalil_tree.insert(
+                "",
+                "end",
+                values=(
+                    f"q{i + 1}",
+                    int(model.sigma[i]),
+                    f"{model.alpha[i]:.6f}",
+                    f"{model.d[i]:.6f}",
+                    f"{model.theta[i]:.6f}",
+                    f"{model.r[i]:.6f}",
+                ),
+            )
+
+        status = "VALIDADA" if result.validated else "EXPERIMENTAL NO VALIDADA"
+        details = (
+            f"{status} · pos={result.max_position_error:.3e} m · "
+            f"rot={result.max_orientation_error:.3e}"
+        )
+        if result.ambiguities:
+            details += " · Ambigüedades: " + ", ".join(result.ambiguities)
+        self.khalil_status.configure(text=details)
+        self.app_state.warning.set("" if result.validated else details)
+        self.inspector_tabs.select(self.khalil_tab)
+        self._log(details, "success" if result.validated else "warning")
+
+    def _clear_khalil(self) -> None:
+        self.khalil_tree.delete(*self.khalil_tree.get_children())
+        self.khalil_status.configure(text="Conversión pendiente")
+
+    @staticmethod
+    def _set_matrix_text(widget: tk.Text, matrix: np.ndarray) -> None:
+        lines = [" ".join(f"{value: .8f}" for value in row) for row in np.asarray(matrix)]
+        widget.configure(state="normal")
+        widget.delete("1.0", tk.END)
+        widget.insert("1.0", "\n".join(lines))
+        widget.configure(state="disabled")
+
+    def _log(self, message: str, tag: str | None = None) -> None:
+        timestamp = time.strftime("%H:%M:%S")
+        self.log_text.insert(tk.END, f"[{timestamp}] {message}\n", tag)
+        self.log_text.see(tk.END)
+
+
+__all__ = ["ScientificWorkspace"]

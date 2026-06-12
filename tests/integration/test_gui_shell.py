@@ -1,0 +1,61 @@
+import tkinter as tk
+import time
+
+import pytest
+
+from gui.app import App
+from main import create_root
+
+
+@pytest.mark.gui
+def test_gui_shell_builds_without_entering_mainloop():
+    try:
+        root = create_root()
+    except tk.TclError as exc:
+        pytest.skip(f"Tk no disponible en este entorno: {exc}")
+
+    try:
+        root.withdraw()
+        app = App(root)
+        root.update_idletasks()
+
+        assert app.current_view == "screws"
+        assert app.app_state.robot.id in app.app_state.available_robots
+        assert set(app.nav_buttons) == {"screws", "ia", "traditional", "settings"}
+        assert "screws" in app.views
+
+        for view_id in ("ia", "traditional", "settings"):
+            app.show_view(view_id)
+            root.update()
+            assert app.current_view == view_id
+            assert view_id in app.views
+
+        traditional = app.views["traditional"]
+        deadline = time.monotonic() + 10.0
+        while traditional._busy and time.monotonic() < deadline:
+            root.update()
+            time.sleep(0.01)
+        assert not traditional._busy
+        assert traditional.conversion is not None
+        assert traditional.conversion.validated
+
+        scientific = app.views["screws"]
+        ia_workspace = app.views["ia"]
+        scientific_identity = id(scientific)
+        app.app_state.set_robot("SCARA")
+        root.update()
+
+        assert id(app.views["screws"]) == scientific_identity
+        assert scientific.robot.id == "SCARA"
+        assert len(scientific.joint_entries) == 4
+        assert ia_workspace.robot.id == "SCARA"
+        assert traditional.robot.id == "SCARA"
+        assert len(traditional.parameter_rows) == 4
+
+        deadline = time.monotonic() + 10.0
+        while traditional._busy and time.monotonic() < deadline:
+            root.update()
+            time.sleep(0.01)
+        assert traditional.conversion.validated
+    finally:
+        root.destroy()
