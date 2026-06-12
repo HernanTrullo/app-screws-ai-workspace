@@ -94,3 +94,6 @@ Thumbs.db
 # Project specific
 test_output.txt
 *.xlsx
+
+# Local history backup for the archived Screws reference
+data/Screws_ik_version_final.git-backup/

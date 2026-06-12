@@ -112,7 +112,8 @@ La interfaz muestra separadamente el error del modelo de entrenamiento y el
 error diagnostico contra el robot POE canonico. Ninguna proyeccion entre ambos
 se presenta como equivalencia validada.
 
-Nota Git: el repositorio muestra el antiguo gitlink `Screws_ik_version_final`
-en raiz como eliminado y una copia normal bajo `data/Screws_ik_version_final`.
-Antes de cerrar esta fase en commit conviene decidir si esa copia se registra
-como archivo archivado o si se restaura el submodulo externo.
+Nota Git: `data/Screws_ik_version_final` se conserva como snapshot archivado
+normal, no como submodulo. Su origen y commit base estan documentados en
+`data/Screws_ik_version_final/LEGACY_SNAPSHOT.md`. La metadata Git anidada se
+mantiene solo como respaldo local ignorado y el codigo canonico no depende de
+este directorio.

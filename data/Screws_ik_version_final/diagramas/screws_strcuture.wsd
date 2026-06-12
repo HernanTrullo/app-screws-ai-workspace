@@ -1,0 +1,89 @@
+@startuml Screws_Theory
+title Diagrama de clases toolbox_screws_theory
+skinparam classAttributeIconSize 0
+
+' --- Paquete toolbox (módulos principales) ---
+package "toolbox" {
+  class paden_kahan <<module>> {
+    + paden_kahan_one()
+    + paden_kahan_two()
+    + paden_kahan_three()
+  }
+
+  class pardos_gotor <<module>> {
+    + pardos_gotor_one()
+    + pardos_gotor_two()
+    + pardos_gotor_three()
+    + pardos_gotor_four()
+    + pardos_gotor_five()
+    + pardos_gotor_six()
+    + pardos_gotor_seven()
+    + pardos_gotor_eight()
+  }
+
+  class screws_code <<module>> {
+    + intersect_lines_3d()
+    + axis2skew()
+    + expAxAng()
+    + expScrew()
+    + joint2twist()
+    + tform2adjoint()
+    + geo_jacobian_s()
+    + tform2eul()
+    + forward_kinematics_poe()
+  }
+
+  class trajectory <<module>> {
+    + genrate_trajectory_quintic()
+    + normalize_angle_rad()
+  }  
+}
+
+' --- Paquetes adicionales (tests, modelos y simulaciones) ---
+package "test_PK_and_PG" {
+  class test_pk_pg <<module>> {
+    + test_paden_kahan()
+    + test_pardos_gotor()
+  }
+  
+}
+
+package "simulations" {
+  class ik_robot_ur5 <<module>> {
+    + calculate_ik()
+    + initialize_robot()
+  }
+  class ik_robot_abr120 <<module>> {
+    + calculate_ik()
+    + initialize_robot()
+  }
+
+  class ik_robot_abr910 <<module>> {
+    + calculate_ik()
+    + initialize_robot()
+  }
+  class ik_robot_endo <<module>> {
+    + calculate_ik()
+    + initialize_robot()
+  }
+}
+
+' --- Relaciones entre módulos ---
+paden_kahan <.. test_pk_pg : "probado por"
+pardos_gotor <.. test_pk_pg : "probado por"
+paden_kahan ..> screws_code : "utiliza"
+pardos_gotor ..> screws_code : "utiliza"
+ik_robot_abr120 ..> screws_code : "utiliza"
+ik_robot_ur5 ..> screws_code : "utiliza" 
+ik_robot_abr910 ..> screws_code : "utiliza"
+ik_robot_endo ..> screws_code : "utiliza"
+ik_robot_abr120 ..> trajectory : "utiliza"
+ik_robot_ur5 ..> trajectory : "utiliza" 
+ik_robot_abr910 ..> trajectory : "utiliza"
+ik_robot_endo ..> trajectory : "utiliza"
+ik_robot_abr120 ..> pardos_gotor : "utiliza"
+ik_robot_ur5 ..> pardos_gotor : "utiliza" 
+ik_robot_abr910 ..> pardos_gotor : "utiliza"
+ik_robot_endo ..> pardos_gotor : "utiliza"
+
+@enduml
