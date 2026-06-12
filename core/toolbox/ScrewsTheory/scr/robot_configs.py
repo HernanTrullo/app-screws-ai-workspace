@@ -125,13 +125,10 @@ def _get_config_file_path() -> Path:
     
     # Posibles ubicaciones del archivo
     current_dir = Path(__file__).parent
+    project_root = current_dir.parents[3]
     possible_paths = [
-        # Ruta relativa desde el módulo
-        current_dir.parent.parent.parent.parent / "data" / "robots" / "robot_configs.json",
-        # Ruta desde el directorio raíz del proyecto
+        project_root / "data" / "robots" / "robot_configs.json",
         Path.cwd() / "data" / "robots" / "robot_configs.json",
-        # Ruta absoluta (para tests)
-        Path("e:/Universidad/Maestría en Automática/Trabajo de Grado Mestría/APP/proyecto_v2/data/robots/robot_configs.json"),
     ]
     
     for path in possible_paths:
@@ -168,6 +165,10 @@ def load_robot_config_from_json(robot_name: str) -> RobotConfig:
     ValueError
         Si los datos del JSON son inválidos
     """
+    robot_name = robot_name.upper()
+    if robot_name == "UR5":
+        robot_name = "UR"
+
     config_path = _get_config_file_path()
     
     with open(config_path, 'r', encoding='utf-8') as f:
@@ -262,6 +263,8 @@ def get_robot_config(robot_name: str) -> RobotConfig:
     (6, 6)
     """
     robot_name = robot_name.upper()
+    if robot_name == "UR5":
+        robot_name = "UR"
     
     if robot_name not in _CONFIG_CACHE:
         _CONFIG_CACHE[robot_name] = load_robot_config_from_json(robot_name)

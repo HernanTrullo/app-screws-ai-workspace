@@ -15,7 +15,7 @@ from .screws_utils import forward_kinematics_poe, expScrew
 from .paden_kahan import paden_kahan_one, paden_kahan_two, paden_kahan_three
 from .pardos_gotor import (
     pardos_gotor_one, pardos_gotor_three, pardos_gotor_four,
-    pardos_gotor_five, pardos_gotor_seven
+    pardos_gotor_five, pardos_gotor_seven, pardos_gotor_eight
 )
 from .robot_configs import get_robot_config
 
@@ -152,6 +152,94 @@ def ik_scara(H_target: np.ndarray) -> np.ndarray:
         pk3p = np.linalg.inv(expScrew(np.hstack((twist[:, 2], theta_solutions[i, 2])))) @ pk3p
         theta_solutions[i, 3] = paden_kahan_one(twist[:, 3:4], po, pk3p[:3])
     
+    return theta_solutions
+
+
+def ik_ur(H_target: np.ndarray) -> np.ndarray:
+    """
+    Inverse kinematics for Universal Robots UR5 6DOF robot.
+
+    Ported from the validated legacy Screws implementation. It uses:
+    - PG5 for theta1
+    - PG3 + PK1 for theta5
+    - direct orientation relation for theta6
+    - PG8 for theta2, theta3 and theta4
+    """
+    config = get_robot_config('UR')
+    twist = config.twist
+    hst0 = config.hst0
+    points = config.characteristic_points
+
+    pg = points['pg']
+    pp = points['pp']
+    theta_solutions = np.zeros((8, 6))
+
+    # Step 1: theta1 using PG5
+    noap_hst0_ig = H_target @ np.linalg.inv(hst0) @ np.append(pg, 1.0)
+    pk1 = noap_hst0_ig[:3]
+    t1 = pardos_gotor_five(twist[:, 0:1], pg, pk1)
+
+    w1 = twist[3:, 0]
+    v1 = twist[:3, 0]
+    r1 = np.cross(w1, v1) / np.linalg.norm(w1) ** 2
+
+    v = pk1 - r1
+    vp1 = v - np.outer(w1, w1) @ v
+    nvp = np.linalg.norm(vp1)
+
+    u = pg - r1
+    up1 = u - np.outer(w1, w1) @ u
+    nup = np.linalg.norm(up1)
+
+    if nvp < 1e-12 or nup < 1e-12:
+        t11, t12 = t1[0], t1[1]
+    else:
+        ratio_v = np.clip(pg[1] / nvp, -1.0, 1.0)
+        ratio_u = np.clip(pg[1] / nup, -1.0, 1.0)
+        t11 = t1[0] - np.arcsin(ratio_v) + np.arcsin(ratio_u)
+        t12 = t1[1] + np.arcsin(ratio_v) + np.arcsin(ratio_u)
+
+    theta_solutions[0:4, 0] = np.real(t11)
+    theta_solutions[4:8, 0] = np.real(t12)
+
+    # Step 2: theta5 using PG3 and PK1
+    noap_hst0_ip = H_target @ np.linalg.inv(hst0) @ np.append(pp, 1.0)
+    x_translation = np.array([[1.0], [0.0], [0.0], [0.0], [0.0], [0.0]])
+    for i in range(0, 6, 4):
+        pk2ph = np.linalg.inv(expScrew(np.append(twist[:, 0], theta_solutions[i, 0]))) @ noap_hst0_ip
+        pk2p = pk2ph[:3]
+        t7 = pardos_gotor_three(
+            x_translation,
+            np.append(pk2p[:2], 0.0),
+            np.append(pg[:2], 0.0),
+            np.linalg.norm(pp - pg)
+        )
+        pk2 = pk2p + np.array([1.0, 0.0, 0.0]) * t7[1]
+        t51 = paden_kahan_one(twist[:, 4:5], pp, pk2)
+        theta_solutions[i:i + 2, 4] = np.real(t51)
+        theta_solutions[i + 2:i + 4, 4] = np.real(-t51)
+
+    # Step 3: theta6 from orientation relation
+    ox, oy = H_target[0, 1], H_target[1, 1]
+    nx, ny = H_target[0, 0], H_target[1, 0]
+    for i in range(0, 8, 2):
+        s1 = np.sin(theta_solutions[i, 0])
+        c1 = np.cos(theta_solutions[i, 0])
+        s5 = np.sin(theta_solutions[i, 4])
+        if abs(s5) < 1e-12:
+            t61a = 0.0
+        else:
+            t61a = np.arctan2((ox * s1 - oy * c1) / s5, (ny * c1 - nx * s1) / s5)
+        theta_solutions[i:i + 2, 5] = np.real(t61a)
+
+    # Step 4: theta2-theta4 using PG8
+    for i in range(0, 8, 2):
+        Hp = expScrew(np.append(twist[:, 5], theta_solutions[i, 5])) @ hst0
+        Hp = expScrew(np.append(twist[:, 4], theta_solutions[i, 4])) @ Hp
+        Hk = np.linalg.inv(expScrew(np.append(twist[:, 0], theta_solutions[i, 0]))) @ H_target
+        t234 = pardos_gotor_eight(twist[:, 1], twist[:, 2], twist[:, 3], Hp, Hk)
+        theta_solutions[i:i + 2, 1:4] = t234
+
     return theta_solutions
 
 
@@ -310,23 +398,27 @@ def solve_ik(robot_name: str, H_target: np.ndarray) -> np.ndarray:
     >>> solutions = solve_ik('PUMA', H_target)
     >>> print(f"Found {len(solutions)} solutions")
     """
+    robot_key = robot_name.upper()
     ik_solvers = {
         'PUMA': ik_puma,
-        'UR': lambda H: ik_puma(H),  # UR uses same structure as PUMA
+        'UR': ik_ur,
+        'UR5': ik_ur,
         'SCARA': ik_scara,
         'ENDO': ik_endo,
         'R700': ik_r700
     }
     
-    if robot_name not in ik_solvers:
+    if robot_key not in ik_solvers:
         available = ', '.join(ik_solvers.keys())
         raise ValueError(f"Robot '{robot_name}' not supported. Available: {available}")
     
-    return ik_solvers[robot_name](H_target)
+    return ik_solvers[robot_key](H_target)
 
 
 def filter_valid_solutions(solutions: np.ndarray, H_target: np.ndarray, 
-                           robot_name: str, max_error: float = 1e-3) -> Tuple[np.ndarray, np.ndarray]:
+                           robot_name: str, max_error: float = 1e-3,
+                           max_orientation_error: float = np.inf,
+                           return_details: bool = False):
     """
     Filter IK solutions by verifying them with forward kinematics.
     
@@ -359,8 +451,10 @@ def filter_valid_solutions(solutions: np.ndarray, H_target: np.ndarray,
     hst0 = config.hst0
     pd = H_target[:3, 3]
     
-    errors = np.zeros(len(solutions))
+    position_errors = np.zeros(len(solutions))
+    orientation_errors = np.zeros(len(solutions))
     valid_mask = np.ones(len(solutions), dtype=bool)
+    status = np.full(len(solutions), 'valid', dtype=object)
     
     for i, q in enumerate(solutions):
         try:
@@ -369,23 +463,41 @@ def filter_valid_solutions(solutions: np.ndarray, H_target: np.ndarray,
             H_result = forward_kinematics_poe(TwMag) @ hst0
             p_result = H_result[:3, 3]
             
-            # Calculate position error
-            error = np.linalg.norm(p_result - pd)
-            errors[i] = error
+            position_error = np.linalg.norm(p_result - pd)
+            orientation_error = np.linalg.norm(H_result[:3, :3] - H_target[:3, :3], ord='fro')
+            position_errors[i] = position_error
+            orientation_errors[i] = orientation_error
             
             # Mark as invalid if error exceeds threshold
-            if error > max_error or not np.isfinite(error):
+            if not np.isfinite(position_error) or not np.isfinite(orientation_error):
                 valid_mask[i] = False
+                status[i] = 'invalid_nonfinite'
+            elif position_error > max_error or orientation_error > max_orientation_error:
+                valid_mask[i] = False
+                status[i] = 'invalid_error'
                 
         except Exception:
-            errors[i] = np.inf
+            position_errors[i] = np.inf
+            orientation_errors[i] = np.inf
             valid_mask[i] = False
+            status[i] = 'fk_error'
     
-    return solutions[valid_mask], errors[valid_mask]
+    if return_details:
+        return {
+            'valid_solutions': solutions[valid_mask],
+            'position_errors': position_errors,
+            'orientation_errors': orientation_errors,
+            'status': status,
+            'valid_mask': valid_mask,
+            'num_valid': int(np.sum(valid_mask)),
+        }
+
+    return solutions[valid_mask], position_errors[valid_mask]
 
 
 __all__ = [
     'ik_puma',
+    'ik_ur',
     'ik_scara',
     'ik_endo',
     'ik_r700',

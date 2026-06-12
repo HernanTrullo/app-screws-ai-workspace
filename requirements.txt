@@ -1,1 +1,9 @@
-# Lista de dependencias del proyecto
+numpy
+scipy
+sympy
+torch
+matplotlib
+pandas
+pytest
+scikit-learn
+tqdm

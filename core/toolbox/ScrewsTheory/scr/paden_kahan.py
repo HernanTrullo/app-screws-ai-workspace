@@ -16,6 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 import numpy as np
 from .screws_utils import intersect_lines_3d
+from .screws_utils import expScrew
 
 def paden_kahan_one(x1, pp, pk):
     """
@@ -162,3 +163,34 @@ def paden_kahan_three(x1, pp, pk, de):
 
     theta1 = np.array([alfa1 - beta1, alfa1 + beta1])
     return theta1
+
+
+def validate_pk_solution(twist, pp, pk, theta, tolerance=1e-6):
+    """
+    Validate a Paden-Kahan single-rotation solution by applying expScrew.
+
+    Parameters
+    ----------
+    twist : ndarray, shape (6,) or (6, 1)
+        Screw axis used by the subproblem.
+    pp : ndarray, shape (3,)
+        Initial point.
+    pk : ndarray, shape (3,)
+        Target point.
+    theta : float
+        Candidate joint magnitude.
+    tolerance : float
+        Maximum Euclidean position error accepted.
+
+    Returns
+    -------
+    tuple[bool, float]
+        Whether the solution is valid and the resulting position error.
+    """
+    twist_vec = np.asarray(twist, dtype=float).reshape(6)
+    pp_vec = np.asarray(pp, dtype=float).reshape(3)
+    pk_vec = np.asarray(pk, dtype=float).reshape(3)
+    H = expScrew(np.append(twist_vec, float(theta)))
+    transformed = (H @ np.append(pp_vec, 1.0))[:3]
+    error = float(np.linalg.norm(transformed - pk_vec))
+    return error <= tolerance, error

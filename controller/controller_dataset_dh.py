@@ -12,8 +12,11 @@ Parámetros: [σ, α, d, θ, r] donde σ indica tipo (0=rotacional, 1=prismátic
 import numpy as np
 import scipy.io as sio
 from datetime import datetime
+import json
 import os
 import re
+
+from core.datasets import create_dataset_manifest
 
 
 def transformation_matrix_khalil(alpha, d, theta, r):
@@ -277,7 +280,37 @@ def generate_joint_configuration(dh_params_template, joint_types, symbolic_info)
     return q, dh_params_instance
 
 
-def generate_dataset_dh_standard(dh_parameters_dict, num_samples=10000, progress_callback=None, custom_ranges=None):
+def _build_joint_ranges(joint_types, symbolic_info, custom_ranges):
+    joint_ranges = {}
+    custom_ranges = custom_ranges or {}
+
+    for i, joint_type in enumerate(joint_types):
+        symbolic_names = [
+            var_name
+            for var_name, (joint_idx, _param_type) in symbolic_info['var_mapping'].items()
+            if joint_idx == i
+        ]
+
+        if symbolic_names:
+            for var_name in symbolic_names:
+                joint_ranges[var_name] = custom_ranges[var_name]
+        elif joint_type == 0:
+            joint_ranges[f"q{i + 1}"] = (-np.pi, np.pi)
+        else:
+            joint_ranges[f"q{i + 1}"] = (0.0, 0.5)
+
+    return joint_ranges
+
+
+def generate_dataset_dh_standard(
+    dh_parameters_dict,
+    num_samples=10000,
+    progress_callback=None,
+    custom_ranges=None,
+    seed=None,
+    return_manifest=False,
+    robot_id="DH_CUSTOM",
+):
     """
     Genera un dataset usando la convención de Khalil & Kleinfinger (DH Modificada).
     
@@ -324,6 +357,9 @@ def generate_dataset_dh_standard(dh_parameters_dict, num_samples=10000, progress
     # Arrays para almacenar datos
     X_cartesian = []
     Y_articular = []
+
+    if seed is not None:
+        np.random.seed(seed)
     
     # Generar muestras
     for i in range(num_samples):
@@ -350,10 +386,26 @@ def generate_dataset_dh_standard(dh_parameters_dict, num_samples=10000, progress
     X = np.array(X_cartesian, dtype=np.float32)
     Y = np.array(Y_articular, dtype=np.float32)
     
-    return X, Y
+    if not return_manifest:
+        return X, Y
+
+    manifest = create_dataset_manifest(
+        robot_id=robot_id,
+        generator="generate_dataset_dh_standard",
+        convention="Khalil_Kleinfinger_Modified_DH",
+        num_samples=num_samples,
+        joint_columns=[f"q{i + 1}" for i in range(n_joints)],
+        joint_limits=_build_joint_ranges(joint_types, symbolic_info, custom_ranges),
+        seed=seed,
+        metadata={
+            "symbolic_variables": list(symbolic_info['var_mapping'].keys()),
+            "joint_types": joint_types.astype(int).tolist(),
+        },
+    )
+    return X, Y, manifest
 
 
-def save_dataset(X, Y, filename, project_path="data/data_articular_cartesiano"):
+def save_dataset(X, Y, filename, project_path="data/data_articular_cartesiano", manifest=None):
     """
     Guarda el dataset en formato .mat en dos ubicaciones.
     
@@ -377,6 +429,10 @@ def save_dataset(X, Y, filename, project_path="data/data_articular_cartesiano"):
         'num_joints': Y.shape[1],
         'method': 'Khalil_Kleinfinger_Modified_DH'
     }
+
+    if manifest is not None:
+        manifest_dict = manifest.to_dict() if hasattr(manifest, "to_dict") else dict(manifest)
+        data['manifest_json'] = json.dumps(manifest_dict, ensure_ascii=False)
     
     # Ruta 1: Proyecto
     project_full_path = os.path.join(project_path, filename)

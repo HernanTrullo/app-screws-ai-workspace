@@ -41,7 +41,8 @@ from .pardos_gotor import (
     pardos_gotor_four,
     pardos_gotor_five,
     pardos_gotor_six,
-    pardos_gotor_seven
+    pardos_gotor_seven,
+    pardos_gotor_eight
 )
 
 # Robot Configurations - Phase 4 (JSON-based)

@@ -11,7 +11,7 @@ Date: November 2025
 
 import numpy as np
 from typing import Tuple, Optional
-from .screws_utils import intersect_lines_3d
+from .screws_utils import intersect_lines_3d, joint2twist
 from .paden_kahan import paden_kahan_one
 
 
@@ -490,6 +490,42 @@ def pardos_gotor_seven(x1: np.ndarray, x2: np.ndarray, x3: np.ndarray,
     return The123
 
 
+def pardos_gotor_eight(x1: np.ndarray, x2: np.ndarray, x3: np.ndarray,
+                       Hp: np.ndarray, Hk: np.ndarray) -> np.ndarray:
+    """
+    PG8: three consecutive parallel revolute joints using screw theory.
+
+    This is the canonicalized version of the legacy UR5 subproblem. It solves
+    theta1, theta2 and theta3 such that the pose Hp is moved toward Hk by three
+    parallel revolute screws.
+    """
+    v3 = x3[0:3].flatten()
+    w3 = x3[3:6].flatten()
+    r3 = np.cross(w3, v3) / (np.linalg.norm(w3) ** 2)
+
+    pp = Hp[0:3, 3]
+    u = pp - r3
+    o3p = r3 + np.outer(w3, w3) @ u
+
+    pk = Hk[0:3, 3]
+    o3ph = np.append(o3p, 1.0)
+    o3kh = Hk @ np.linalg.inv(Hp) @ o3ph
+    o3k = o3kh[0:3]
+
+    t12 = pardos_gotor_four(x1, x2, o3p, o3k)
+    x3k = joint2twist(w3, o3k, 'rot')
+    ppk = o3k + (pp - o3p)
+    t123 = paden_kahan_one(x3k, ppk, pk)
+
+    t31 = t123 - t12[0, 0] - t12[0, 1]
+    t32 = t123 - t12[1, 0] - t12[1, 1]
+
+    return np.array([
+        [t12[0, 0], t12[0, 1], t31],
+        [t12[1, 0], t12[1, 1], t32],
+    ])
+
+
 __all__ = [
     'pardos_gotor_one',
     'pardos_gotor_two',
@@ -498,4 +534,5 @@ __all__ = [
     'pardos_gotor_five',
     'pardos_gotor_six',
     'pardos_gotor_seven',
+    'pardos_gotor_eight',
 ]
