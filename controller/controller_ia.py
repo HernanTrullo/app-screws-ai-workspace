@@ -66,11 +66,8 @@ def train_model(dataset_path, epochs=100, batch_size=256, lr=0.001, log_callback
     log(f"  • Dimensión salida (articulaciones): {Y.shape[1]}")
     log("")
     
-    # Extraer solo x, y, z (primeras 3 columnas de X)
-    X_xyz = X[:, :3]  # Solo posiciones x, y, z
-    
     log(f"Configuración de entrenamiento:")
-    log(f"  • Entrada: x, y, z (posición cartesiana)")
+    log(f"  • Entrada: {X.shape[1]} componentes cartesianas")
     log(f"  • Salida: q1, q2, ..., q{Y.shape[1]} (valores articulares)")
     log(f"  • Épocas: {epochs}")
     log(f"  • Batch size: {batch_size}")
@@ -80,9 +77,9 @@ def train_model(dataset_path, epochs=100, batch_size=256, lr=0.001, log_callback
     
     # Crear trainer con dimensiones correctas
     trainer = MDNTrainer(
-        X=X_xyz,  # Entrada: x, y, z
+        X=X,
         Y=Y,       # Salida: q1, q2, ..., qn
-        input_dim=3,  # x, y, z
+        input_dim=X.shape[1],
         output_dim=Y.shape[1],  # número de articulaciones
         num_mixtures=5,
         batch_size=batch_size,

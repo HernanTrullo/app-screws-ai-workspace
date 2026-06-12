@@ -34,11 +34,12 @@ class TestModelRegistry:
         models = registry.list_available_models()
         
         assert isinstance(models, list)
-        assert len(models) == 4  # R700, UR5, PUMA, ENDO
+        assert len(models) == 5  # R700, UR5, PUMA, ENDO, SCARA
         assert 'R700' in models
         assert 'UR5' in models
         assert 'PUMA' in models
         assert 'ENDO' in models
+        assert 'SCARA' in models
     
     def test_get_model_config(self):
         """Test obtener configuración de un modelo"""
@@ -53,8 +54,8 @@ class TestModelRegistry:
         
         arch = config['architecture']
         assert arch['input_dim'] == 3
-        assert arch['output_dim'] == 5
-        assert arch['num_mixtures'] == 6
+        assert arch['output_dim'] == 3
+        assert arch['num_mixtures'] == 3
         assert arch['hidden_dim'] == 256
     
     def test_get_model_config_invalid(self):
@@ -134,8 +135,8 @@ class TestModelLoading:
             assert model is not None
             assert hasattr(model, 'forward')
             assert model.input_dim == 3
-            assert model.output_dim == 5
-            assert model.num_mixtures == 6
+            assert model.output_dim == 3
+            assert model.num_mixtures == 3
             
         except FileNotFoundError:
             pytest.skip("Archivo de modelo no encontrado")
@@ -151,9 +152,8 @@ class TestModelLoading:
             
             assert model is not None
             assert model.input_dim == 6
-            assert model.output_dim == 6
-            assert hasattr(model, 'ln1')  # LayerNorm
-            assert hasattr(model, 'ln2')
+            assert model.output_dim == 4
+            assert model.num_mixtures == 6
             
         except (FileNotFoundError, RuntimeError):
             pytest.skip("Modelo UR5 no disponible")
@@ -169,9 +169,9 @@ class TestModelLoading:
             x = torch.randn(1, 3)
             pi, mu, sigma = model(x)
             
-            assert pi.shape == (1, 6)
-            assert mu.shape == (1, 6, 5)
-            assert sigma.shape == (1, 6, 5)
+            assert pi.shape == (1, 3)
+            assert mu.shape == (1, 3, 3)
+            assert sigma.shape == (1, 3, 3)
             
         except (FileNotFoundError, RuntimeError):
             pytest.skip("Modelo no disponible para test de forward")
@@ -185,7 +185,7 @@ class TestConvenienceFunctions:
         models = list_models()
         
         assert isinstance(models, list)
-        assert len(models) == 4
+        assert len(models) == 5
     
     def test_get_config_function(self):
         """Test función get_config()"""
@@ -206,7 +206,7 @@ class TestConvenienceFunctions:
 class TestAllRobotConfigs:
     """Tests para todas las configuraciones de robots"""
     
-    @pytest.mark.parametrize('robot_name', ['R700', 'UR5', 'PUMA', 'ENDO'])
+    @pytest.mark.parametrize('robot_name', ['R700', 'UR5', 'PUMA', 'ENDO', 'SCARA'])
     def test_robot_config_structure(self, robot_name):
         """Test estructura de configuración para cada robot"""
         config = get_config(robot_name)
@@ -234,7 +234,7 @@ class TestAllRobotConfigs:
         assert 'max_iterations' in ref
         assert 'mgd_function' in ref
     
-    @pytest.mark.parametrize('robot_name', ['R700', 'UR5', 'PUMA', 'ENDO'])
+    @pytest.mark.parametrize('robot_name', ['R700', 'UR5', 'PUMA', 'ENDO', 'SCARA'])
     def test_robot_file_paths(self, robot_name):
         """Test que las rutas de archivos estén bien definidas"""
         registry = ModelRegistry()

@@ -4,14 +4,70 @@ Maneja el registro, carga y validación de modelos de diferentes robots.
 """
 import json
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Dict, Optional
+import numpy as np
 import torch
 
 # Importar arquitecturas
 import sys
 sys.path.append(str(Path(__file__).parent.parent))
 from core.toolbox.IA.src.mdn_architectures import create_mdn_from_config, get_architecture_info
+
+
+@dataclass(frozen=True)
+class ModelIOContract:
+    """Explicit feature and joint mapping for one trained IK model."""
+
+    robot_name: str
+    input_features: tuple[str, ...]
+    input_units: tuple[str, ...]
+    output_joints: tuple[str, ...]
+    output_indices: tuple[int, ...]
+    canonical_dof: int
+    fixed_joints: Dict[int, float]
+    orientation_convention: Optional[str] = None
+
+    @property
+    def input_dim(self) -> int:
+        return len(self.input_features)
+
+    @property
+    def output_dim(self) -> int:
+        return len(self.output_joints)
+
+    @property
+    def is_partial(self) -> bool:
+        return self.output_dim != self.canonical_dof
+
+    def expand_output(self, model_q) -> np.ndarray:
+        """Map model outputs to the canonical robot joint vector."""
+        values = np.asarray(model_q, dtype=float).reshape(-1)
+        if values.shape != (self.output_dim,):
+            raise ValueError(
+                f"{self.robot_name}: el modelo devolvio {len(values)} articulaciones; "
+                f"se esperaban {self.output_dim}"
+            )
+        expanded = np.zeros(self.canonical_dof, dtype=float)
+        for index, value in self.fixed_joints.items():
+            expanded[index] = value
+        for source, target in enumerate(self.output_indices):
+            expanded[target] = values[source]
+        return expanded
+
+
+def _default_input_features(input_dim: int) -> tuple[str, ...]:
+    if input_dim == 3:
+        return ("x", "y", "z")
+    if input_dim == 6:
+        return ("x", "y", "z", "rx", "ry", "rz")
+    return tuple(f"x{i + 1}" for i in range(input_dim))
+
+
+def _default_input_units(features: tuple[str, ...]) -> tuple[str, ...]:
+    angular = {"rx", "ry", "rz", "roll", "pitch", "yaw"}
+    return tuple("rad" if feature.lower() in angular else "m" for feature in features)
 
 
 class ModelRegistry:
@@ -76,6 +132,7 @@ class ModelRegistry:
             try:
                 config = self.get_model_config(robot_name)
                 validation = self.validate_model_files(robot_name)
+                contract = self.get_io_contract(robot_name)
                 
                 models_info.append({
                     'name': robot_name,
@@ -85,7 +142,10 @@ class ModelRegistry:
                     'output_dim': config['architecture']['output_dim'],
                     'num_mixtures': config['architecture']['num_mixtures'],
                     'hidden_dim': config['architecture']['hidden_dim'],
-                    'activation': config['architecture'].get('activation', 'ReLU')
+                    'activation': config['architecture'].get('activation', 'ReLU'),
+                    'input_features': list(contract.input_features),
+                    'output_joints': list(contract.output_joints),
+                    'partial_output': contract.is_partial,
                 })
             except Exception as e:
                 models_info.append({
@@ -116,6 +176,54 @@ class ModelRegistry:
             raise KeyError(f"Robot '{robot_name}' no encontrado. Disponibles: {available}")
         
         return models[robot_name]
+
+    def get_io_contract(self, robot_name: str) -> ModelIOContract:
+        """Return and validate the trained model input/output contract."""
+        config = self.get_model_config(robot_name)
+        architecture = config["architecture"]
+        io_config = config.get("io_contract", {})
+        input_dim = int(architecture["input_dim"])
+        output_dim = int(architecture["output_dim"])
+
+        input_features = tuple(io_config.get("input_features", _default_input_features(input_dim)))
+        input_units = tuple(io_config.get("input_units", _default_input_units(input_features)))
+        output_joints = tuple(
+            io_config.get("output_joints", [f"q{i + 1}" for i in range(output_dim)])
+        )
+        output_indices = tuple(
+            int(index) for index in io_config.get("output_indices", range(output_dim))
+        )
+        canonical_dof = int(io_config.get("canonical_dof", output_dim))
+        fixed_joints = {
+            int(index): float(value)
+            for index, value in io_config.get("fixed_joints", {}).items()
+        }
+
+        if len(input_features) != input_dim or len(input_units) != input_dim:
+            raise ValueError(
+                f"{robot_name}: contrato de entrada incompatible con input_dim={input_dim}"
+            )
+        if len(output_joints) != output_dim or len(output_indices) != output_dim:
+            raise ValueError(
+                f"{robot_name}: contrato de salida incompatible con output_dim={output_dim}"
+            )
+        if len(set(output_indices)) != len(output_indices):
+            raise ValueError(f"{robot_name}: output_indices contiene indices repetidos")
+        if any(index < 0 or index >= canonical_dof for index in output_indices):
+            raise ValueError(f"{robot_name}: output_indices fuera del DOF canonico")
+        if any(index < 0 or index >= canonical_dof for index in fixed_joints):
+            raise ValueError(f"{robot_name}: fixed_joints fuera del DOF canonico")
+
+        return ModelIOContract(
+            robot_name=robot_name,
+            input_features=input_features,
+            input_units=input_units,
+            output_joints=output_joints,
+            output_indices=output_indices,
+            canonical_dof=canonical_dof,
+            fixed_joints=fixed_joints,
+            orientation_convention=io_config.get("orientation_convention"),
+        )
     
     def get_model_path(self, robot_name: str) -> Path:
         """
@@ -319,6 +427,11 @@ def load_model(robot_name: str, device: str = 'cpu') -> torch.nn.Module:
 def get_config(robot_name: str) -> dict:
     """Obtiene la configuración de un robot."""
     return get_registry().get_model_config(robot_name)
+
+
+def get_io_contract(robot_name: str) -> ModelIOContract:
+    """Return the explicit input/output contract for a registered model."""
+    return get_registry().get_io_contract(robot_name)
 
 
 def validate_files(robot_name: str) -> Dict[str, bool]:

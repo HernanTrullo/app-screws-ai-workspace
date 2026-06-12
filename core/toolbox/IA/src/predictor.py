@@ -44,6 +44,7 @@ class IKPredictor:
         # Cargar registro y configuración
         self.registry = get_registry()
         self.config = self.registry.get_model_config(robot_name)
+        self.io_contract = self.registry.get_io_contract(robot_name)
         
         # Cargar modelo MDN
         self.model = self.registry.load_model(robot_name, device=device)
@@ -137,7 +138,11 @@ class IKPredictor:
         # Validar dimensión de entrada
         pose = np.array(pose)
         if len(pose) != self.input_dim:
-            raise ValueError(f"Pose debe tener {self.input_dim} elementos, recibido {len(pose)}")
+            features = ", ".join(self.io_contract.input_features)
+            raise ValueError(
+                f"{self.robot_name}: la pose debe contener {self.input_dim} elementos "
+                f"({features}); se recibieron {len(pose)}"
+            )
         
         # Determinar si usar refinamiento
         use_refine = self.use_refinement if force_refinement is None else force_refinement
@@ -310,6 +315,11 @@ class IKPredictor:
             'use_refinement': self.use_refinement,
             'input_dim': self.input_dim,
             'output_dim': self.output_dim,
+            'input_features': list(self.io_contract.input_features),
+            'input_units': list(self.io_contract.input_units),
+            'output_joints': list(self.io_contract.output_joints),
+            'canonical_dof': self.io_contract.canonical_dof,
+            'partial_output': self.io_contract.is_partial,
             'num_mixtures': self.num_mixtures,
             'hidden_dim': getattr(self.model, 'hidden_dim', None),
             'model_loaded': self.model is not None,

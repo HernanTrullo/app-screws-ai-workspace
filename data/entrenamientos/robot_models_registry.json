@@ -14,6 +14,14 @@
         "hidden_dim": 256,
         "activation": "ReLU"
       },
+      "io_contract": {
+        "input_features": ["x", "y", "z"],
+        "input_units": ["m", "m", "m"],
+        "output_joints": ["q1", "q2", "q3"],
+        "output_indices": [0, 1, 2],
+        "canonical_dof": 5,
+        "fixed_joints": {"3": 0.0, "4": 0.0}
+      },
       "training": {
         "epochs": 20,
         "batch_size": 256,
@@ -44,6 +52,15 @@
         "hidden_dim": 128,
         "activation": "ReLU"
       },
+      "io_contract": {
+        "input_features": ["x", "y", "z", "rz", "ry", "rx"],
+        "input_units": ["m", "m", "m", "rad", "rad", "rad"],
+        "output_joints": ["q1", "q2", "q3", "q4"],
+        "output_indices": [0, 1, 2, 3],
+        "canonical_dof": 6,
+        "fixed_joints": {"4": 0.0, "5": 0.0},
+        "orientation_convention": "ZYX"
+      },
       "training": {
         "epochs": 20,
         "batch_size": 256,
@@ -73,6 +90,14 @@
         "num_mixtures": 3,
         "hidden_dim": 256,
         "activation": "ReLU"
+      },
+      "io_contract": {
+        "input_features": ["x", "y", "z"],
+        "input_units": ["m", "m", "m"],
+        "output_joints": ["q1", "q2", "q3"],
+        "output_indices": [0, 1, 2],
+        "canonical_dof": 6,
+        "fixed_joints": {"3": 0.0, "4": 0.0, "5": 0.0}
       },
       "training": {
         "epochs": 20,
@@ -108,6 +133,15 @@
         "hidden_dim": 128,
         "activation": "ReLU"
       },
+      "io_contract": {
+        "input_features": ["x", "y", "z", "rx", "ry", "rz"],
+        "input_units": ["m", "m", "m", "rad", "rad", "rad"],
+        "output_joints": ["q1", "q2", "q3", "q4", "q5"],
+        "output_indices": [0, 1, 2, 3, 4],
+        "canonical_dof": 5,
+        "fixed_joints": {},
+        "orientation_convention": "XYZ"
+      },
       "training": {
         "epochs": 20,
         "batch_size": 256,
@@ -134,9 +168,17 @@
       "architecture": {
         "input_dim": 3,
         "output_dim": 4,
-        "num_mixtures": 4,
+        "num_mixtures": 6,
         "hidden_dim": 256,
         "activation": "ReLU"
+      },
+      "io_contract": {
+        "input_features": ["x", "y", "z"],
+        "input_units": ["m", "m", "m"],
+        "output_joints": ["q1", "q2", "q3", "q4"],
+        "output_indices": [0, 1, 2, 3],
+        "canonical_dof": 4,
+        "fixed_joints": {}
       },
       "training": {
         "epochs": 20,

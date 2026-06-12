@@ -49,6 +49,7 @@ def test_gui_shell_builds_without_entering_mainloop():
         assert scientific.robot.id == "SCARA"
         assert len(scientific.joint_entries) == 4
         assert ia_workspace.robot.id == "SCARA"
+        assert len(ia_workspace.target_vars) == 3
         assert traditional.robot.id == "SCARA"
         assert len(traditional.parameter_rows) == 4
 
@@ -57,5 +58,19 @@ def test_gui_shell_builds_without_entering_mainloop():
             root.update()
             time.sleep(0.01)
         assert traditional.conversion.validated
+
+        app.app_state.set_robot("UR")
+        root.update()
+        assert ia_workspace.io_contract.input_features == (
+            "x",
+            "y",
+            "z",
+            "rz",
+            "ry",
+            "rx",
+        )
+        assert len(ia_workspace.target_vars) == 6
+        assert ia_workspace.io_contract.output_dim == 4
+        assert ia_workspace.io_contract.canonical_dof == 6
     finally:
         root.destroy()

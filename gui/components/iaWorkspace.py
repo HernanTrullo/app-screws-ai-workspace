@@ -27,6 +27,8 @@ class IAWorkspace(ttk.Frame):
         self.datasets: list[dict] = []
         self.models: list[dict] = []
         self.predictors: dict[tuple[str, bool], object] = {}
+        self.model_registry = None
+        self.io_contract = None
         self._async_events: Queue | None = None
         self._busy = False
 
@@ -186,36 +188,40 @@ class IAWorkspace(ttk.Frame):
         self.train_button.grid(row=5, column=1, sticky="e", pady=(14, 0))
 
     def _build_evaluation_tab(self) -> None:
-        self.evaluation_tab.columnconfigure(1, weight=1)
-        self.evaluation_tab.rowconfigure(5, weight=1)
+        self.evaluation_tab.columnconfigure(0, weight=1)
+        self.evaluation_tab.rowconfigure(4, weight=1)
         ttk.Label(
             self.evaluation_tab,
             text="Evaluación de IK con modelo registrado",
             style="Surface.Section.TLabel",
-        ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 12))
+        ).grid(row=0, column=0, sticky="w", pady=(0, 4))
+        self.contract_label = ttk.Label(
+            self.evaluation_tab,
+            text="",
+            style="Surface.Muted.TLabel",
+        )
+        self.contract_label.grid(row=1, column=0, sticky="w", pady=(0, 10))
 
-        self.target_vars = [tk.StringVar(value="0.0") for _ in range(3)]
-        for row, (axis, variable) in enumerate(zip(("x", "y", "z"), self.target_vars), start=1):
-            ttk.Label(self.evaluation_tab, text=f"{axis} [m]").grid(
-                row=row, column=0, sticky="w", padx=(0, 12), pady=5
-            )
-            ttk.Entry(self.evaluation_tab, textvariable=variable).grid(
-                row=row, column=1, sticky="ew", pady=5
-            )
+        self.target_frame = ttk.Frame(self.evaluation_tab, style="Surface.TFrame")
+        self.target_frame.grid(row=2, column=0, sticky="ew")
+        self.target_vars: list[tk.StringVar] = []
 
+        actions = ttk.Frame(self.evaluation_tab, style="Surface.TFrame")
+        actions.grid(row=3, column=0, sticky="ew", pady=(10, 8))
+        actions.columnconfigure(1, weight=1)
         self.refinement_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(
-            self.evaluation_tab,
+            actions,
             text="Usar refinamiento numérico",
             variable=self.refinement_var,
-        ).grid(row=4, column=0, sticky="w", pady=(10, 8))
+        ).grid(row=0, column=0, sticky="w")
         self.evaluate_button = ttk.Button(
-            self.evaluation_tab,
+            actions,
             text="Evaluar objetivo",
             style="Primary.TButton",
             command=self.evaluate_model,
         )
-        self.evaluate_button.grid(row=4, column=1, sticky="e", pady=(10, 8))
+        self.evaluate_button.grid(row=0, column=1, sticky="e")
 
         self.evaluation_text = tk.Text(
             self.evaluation_tab,
@@ -227,7 +233,7 @@ class IAWorkspace(ttk.Frame):
             padx=12,
             pady=12,
         )
-        self.evaluation_text.grid(row=5, column=0, columnspan=2, sticky="nsew")
+        self.evaluation_text.grid(row=4, column=0, sticky="nsew")
         self.evaluation_text.configure(state="disabled")
 
     def _build_log_tab(self) -> None:
@@ -246,12 +252,78 @@ class IAWorkspace(ttk.Frame):
     def _on_robot_changed(self, robot: RobotSpec) -> None:
         self.robot = robot
         model_id = self._model_id(robot)
-        self.context_label.configure(text=f"{robot.name} · modelo IA: {model_id}")
+        try:
+            contract = self._get_model_registry().get_io_contract(model_id)
+            if contract.canonical_dof != robot.dof:
+                raise ValueError(
+                    f"DOF canónico del contrato ({contract.canonical_dof}) "
+                    f"distinto al robot ({robot.dof})"
+                )
+            self.io_contract = contract
+            self._build_target_inputs(contract)
+            output_text = f"{contract.output_dim}/{contract.canonical_dof} articulaciones"
+            self.context_label.configure(
+                text=f"{robot.name} · entrada {contract.input_dim}D · salida {output_text}"
+            )
+            convention = (
+                f" · Euler {contract.orientation_convention}"
+                if contract.orientation_convention
+                else ""
+            )
+            partial = " · modelo parcial" if contract.is_partial else ""
+            self.contract_label.configure(
+                text=(
+                    f"Entrada: {', '.join(contract.input_features)}{convention} · "
+                    f"Salida: {', '.join(contract.output_joints)}{partial}"
+                )
+            )
+        except Exception as exc:
+            self.io_contract = None
+            self._build_target_inputs(None)
+            self.context_label.configure(text=f"{robot.name} · modelo IA no compatible")
+            self.contract_label.configure(text=str(exc))
         self._set_evaluation(
             f"Robot activo: {robot.name}\n"
             f"Modelo esperado: {model_id}\n"
-            "Defina una posición objetivo para evaluar la predicción."
+            "Defina la pose objetivo usando exactamente las entradas mostradas."
         )
+
+    def _get_model_registry(self):
+        if self.model_registry is None:
+            from controller.controller_ia_models import ModelRegistry
+
+            self.model_registry = ModelRegistry()
+        return self.model_registry
+
+    def _build_target_inputs(self, contract) -> None:
+        for child in self.target_frame.winfo_children():
+            child.destroy()
+        self.target_vars.clear()
+        if contract is None:
+            self.evaluate_button.configure(state="disabled")
+            return
+
+        self.evaluate_button.configure(state="normal")
+        for index, (feature, unit) in enumerate(
+            zip(contract.input_features, contract.input_units)
+        ):
+            container = ttk.Frame(self.target_frame, style="Surface.TFrame")
+            container.grid(
+                row=index // 3,
+                column=index % 3,
+                sticky="ew",
+                padx=(0, 14),
+                pady=4,
+            )
+            self.target_frame.columnconfigure(index % 3, weight=1)
+            ttk.Label(container, text=f"{feature} [{unit}]").pack(
+                side="left", padx=(0, 6)
+            )
+            variable = tk.StringVar(value="0.0")
+            ttk.Entry(container, textvariable=variable, width=13).pack(
+                side="left", fill="x", expand=True
+            )
+            self.target_vars.append(variable)
 
     def refresh(self) -> None:
         self._refresh_datasets()
@@ -284,9 +356,7 @@ class IAWorkspace(ttk.Frame):
 
     def _refresh_models(self) -> None:
         try:
-            from controller.controller_ia_models import ModelRegistry
-
-            self.models = ModelRegistry().get_models_info()
+            self.models = self._get_model_registry().get_models_info()
         except Exception as exc:
             self.models = []
             self._log(f"No fue posible leer el registro de modelos: {exc}")
@@ -299,8 +369,10 @@ class IAWorkspace(ttk.Frame):
                 "end",
                 values=(
                     model.get("name", ""),
-                    model.get("input_dim", "N/A"),
-                    model.get("output_dim", "N/A"),
+                    ", ".join(model.get("input_features", []))
+                    or model.get("input_dim", "N/A"),
+                    ", ".join(model.get("output_joints", []))
+                    or model.get("output_dim", "N/A"),
                     model.get("num_mixtures", "N/A"),
                     "LISTO" if valid else "INCOMPLETO",
                     model.get("description", ""),
@@ -399,6 +471,12 @@ class IAWorkspace(ttk.Frame):
     def evaluate_model(self) -> None:
         if self._busy:
             return
+        contract = self.io_contract
+        if contract is None:
+            messagebox.showerror(
+                "Evaluación", "El robot activo no tiene un contrato IA válido", parent=self
+            )
+            return
         try:
             target = np.array([float(variable.get()) for variable in self.target_vars])
         except ValueError:
@@ -409,6 +487,14 @@ class IAWorkspace(ttk.Frame):
         robot = self.robot
         model_id = self._model_id(robot)
         use_refinement = self.refinement_var.get()
+        if target.shape != (contract.input_dim,):
+            messagebox.showerror(
+                "Evaluación",
+                f"Se requieren {contract.input_dim} entradas: "
+                f"{', '.join(contract.input_features)}",
+                parent=self,
+            )
+            return
 
         def operation():
             from core.toolbox.IA.src.predictor import create_predictor
@@ -418,16 +504,18 @@ class IAWorkspace(ttk.Frame):
             if predictor is None:
                 predictor = create_predictor(
                     model_id,
-                    lambda q: fk_poe(robot, q)[:3, 3],
+                    lambda q: fk_poe(robot, contract.expand_output(q))[:3, 3],
                     use_refinement=use_refinement,
                 )
                 self.predictors[key] = predictor
-            return predictor.predict(target, return_metrics=True)
+            result = predictor.predict(target, return_metrics=True)
+            result["q_canonical"] = contract.expand_output(result["q_predicted"])
+            return result
 
         self._run_async(
             "Evaluando modelo IA...",
             operation,
-            self._show_prediction,
+            lambda result: self._show_prediction(result, contract),
         )
 
     def _run_async(self, status: str, operation, callback) -> None:
@@ -504,12 +592,20 @@ class IAWorkspace(ttk.Frame):
         self._log(f"Entrenamiento completado. Modelo: {model_path}")
         self.refresh()
 
-    def _show_prediction(self, result: dict) -> None:
+    def _show_prediction(self, result: dict, contract) -> None:
         q = np.asarray(result["q_predicted"])
+        q_canonical = np.asarray(result["q_canonical"])
         lines = [
             "Predicción IK",
             "",
-            "q = [" + ", ".join(f"{value:.8f}" for value in q) + "]",
+            "Salida del modelo:",
+            ", ".join(
+                f"{name}={value:.8f}"
+                for name, value in zip(contract.output_joints, q)
+            ),
+            "",
+            "Configuración canónica:",
+            "q = [" + ", ".join(f"{value:.8f}" for value in q_canonical) + "]",
             f"Error inicial: {result['error_initial_mm']:.6e} mm",
             f"Error final: {result['error_final_mm']:.6e} mm",
             f"Tiempo MDN: {result['time_mdn_ms']:.3f} ms",
