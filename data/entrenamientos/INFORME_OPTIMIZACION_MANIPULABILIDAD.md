@@ -1116,8 +1116,8 @@ Esta comparación utilizó **1000 poses aleatorias** por robot (muestra mayor qu
 
 Se generaron gráficos comparativos guardados en:
 ```
-analisis_manipulabilidad_comparativo.png
-resumen_manipulabilidad.csv
+out/analysis/manipulability/analisis_manipulabilidad_comparativo.png
+out/analysis/manipulability/resumen_manipulabilidad.csv
 ```
 
 **Contenido:**
@@ -1314,8 +1314,9 @@ Esto demuestra que robots industriales estándar como el UR5 pueden beneficiarse
 **Robots evaluados (Comparación IA vs Screws):** PUMA, R700, ENDO, UR5 (1000 muestras c/u)  
 **Estado:** ✅ Validación completa en 4 robots + Comparación exhaustiva de métodos  
 **Archivos generados:**
-- `resumen_manipulabilidad.csv` - Tabla comparativa estadística
-- `analisis_manipulabilidad_comparativo.png` - Visualizaciones comparativas
+- `out/analysis/manipulability/resumen_manipulabilidad.csv` - Tabla comparativa estadística
+- `out/analysis/manipulability/analisis_manipulabilidad_comparativo.png` - Visualizaciones comparativas
+- `docs/assets/manipulability_comparison.png` - Copia histórica archivada
 - `resultados_manipulabilidad_ia_*.mat` - Datos método IA por robot
 - `resultados_manipulabilidad_screws_*.mat` - Datos método Screws por robot
 

@@ -109,6 +109,16 @@ distintas que la auditoria general no conoce.
 SCARA confirma una incompatibilidad estructural importante: el entrenamiento
 usa el orden `R, R, R, P`, mientras el RobotSpec actual declara `R, R, P, R`.
 
+## Evidencia de interfaz UR5
+
+La captura historica del caso UR5 se conserva en
+[`assets/ur5_ai_six_input_example.png`](assets/ur5_ai_six_input_example.png).
+Muestra que el checkpoint recibe seis componentes cartesianas
+`x, y, z, rx, ry, rz`, pero devuelve solamente cuatro articulaciones
+entrenadas. Este contrato parcial se mantiene explicito en
+`robot_models_registry.json`; las dos articulaciones restantes no deben
+inferirse como salidas aprendidas.
+
 ## Limites
 
 - Ocho configuraciones sirven para diagnostico, no para certificacion.

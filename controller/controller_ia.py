@@ -1,112 +1,97 @@
-from core.toolbox.IA.src.trainer import MDNTrainer
-import torch
-import os
+"""Generic dataset discovery and MDN training controller."""
+
 from pathlib import Path
+
+from core.toolbox.IA.src.trainer import MDNTrainer
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DATASETS_DIR = PROJECT_ROOT / "data" / "data_articular_cartesiano"
+GENERATED_MODELS_DIR = PROJECT_ROOT / "data" / "models" / "generated"
 
 
 def get_available_datasets():
-    """
-    Retorna lista de datasets disponibles en el directorio del proyecto
-    """
-    datasets_path = "data/data_articular_cartesiano"
-    
-    if not os.path.exists(datasets_path):
+    """Return project datasets ordered by modification time."""
+    if not DATASETS_DIR.exists():
         return []
-    
-    datasets = []
-    for file in os.listdir(datasets_path):
-        if file.endswith('.mat'):
-            file_path = os.path.join(datasets_path, file)
-            datasets.append({
-                'filename': file,
-                'path': file_path,
-                'size': os.path.getsize(file_path)
-            })
-    
-    # Ordenar por fecha de modificación (más reciente primero)
-    datasets.sort(key=lambda x: os.path.getmtime(x['path']), reverse=True)
-    
+
+    datasets = [
+        {
+            "filename": file_path.name,
+            "path": str(file_path),
+            "size": file_path.stat().st_size,
+        }
+        for file_path in DATASETS_DIR.glob("*.mat")
+    ]
+    datasets.sort(
+        key=lambda item: Path(item["path"]).stat().st_mtime,
+        reverse=True,
+    )
     return datasets
 
 
-def train_model(dataset_path, epochs=100, batch_size=256, lr=0.001, log_callback=None):
-    """
-    Entrena el modelo de IA usando un dataset específico.
-    
-    Parameters:
-        dataset_path: ruta al archivo .mat del dataset
-        epochs: número de épocas de entrenamiento
-        batch_size: tamaño del batch
-        lr: learning rate
-        log_callback: función para mostrar logs en la interfaz
-    
-    Returns:
-        str: ruta donde se guardó el modelo
-    """
+def train_model(
+    dataset_path,
+    epochs=100,
+    batch_size=256,
+    lr=0.001,
+    log_callback=None,
+):
+    """Train a generic IK MDN and store it outside the project root."""
+
     def log(message):
-        """Helper para logging"""
         print(message)
         if log_callback:
             log_callback(message)
-    
+
+    dataset_path = Path(dataset_path)
     log("=" * 60)
-    log(f"Iniciando entrenamiento de modelo de IA")
-    log(f"Dataset: {os.path.basename(dataset_path)}")
+    log("Iniciando entrenamiento de modelo de IA")
+    log(f"Dataset: {dataset_path.name}")
     log("=" * 60)
-    
-    # Cargar dataset y extraer dimensiones
+
     import scipy.io as sio
+
     data = sio.loadmat(dataset_path)
-    X = data['x']  # Poses cartesianas (n_samples, n_dims)
-    Y = data['y']  # Configuraciones articulares (n_samples, n_joints)
-    
-    log(f"Dataset cargado correctamente:")
-    log(f"  • Muestras: {X.shape[0]:,}")
-    log(f"  • Dimensión entrada (pose): {X.shape[1]}")
-    log(f"  • Dimensión salida (articulaciones): {Y.shape[1]}")
+    X = data["x"]
+    Y = data["y"]
+
+    log("Dataset cargado correctamente:")
+    log(f"  Muestras: {X.shape[0]:,}")
+    log(f"  Dimension entrada (pose): {X.shape[1]}")
+    log(f"  Dimension salida (articulaciones): {Y.shape[1]}")
     log("")
-    
-    log(f"Configuración de entrenamiento:")
-    log(f"  • Entrada: {X.shape[1]} componentes cartesianas")
-    log(f"  • Salida: q1, q2, ..., q{Y.shape[1]} (valores articulares)")
-    log(f"  • Épocas: {epochs}")
-    log(f"  • Batch size: {batch_size}")
-    log(f"  • Learning rate: {lr}")
+    log("Configuracion de entrenamiento:")
+    log(f"  Entrada: {X.shape[1]} componentes cartesianas")
+    log(f"  Salida: q1, q2, ..., q{Y.shape[1]}")
+    log(f"  Epocas: {epochs}")
+    log(f"  Batch size: {batch_size}")
+    log(f"  Learning rate: {lr}")
     log("=" * 60)
     log("")
-    
-    # Crear trainer con dimensiones correctas
+
     trainer = MDNTrainer(
         X=X,
-        Y=Y,       # Salida: q1, q2, ..., qn
+        Y=Y,
         input_dim=X.shape[1],
-        output_dim=Y.shape[1],  # número de articulaciones
+        output_dim=Y.shape[1],
         num_mixtures=5,
         batch_size=batch_size,
-        lr=lr
+        lr=lr,
     )
-    
+
     log("Modelo creado exitosamente")
-    log(f"Arquitectura: 3 → 128 → 128 → {Y.shape[1]} (con MDN)")
+    log(f"Arquitectura: {X.shape[1]} -> 128 -> 128 -> {Y.shape[1]} (MDN)")
     log("")
-    
-    # Entrenar con callback para logging
     trainer.train(epochs=epochs, log_callback=log)
-    
-    # Guardar modelo
-    model_filename = 'modelo_ik_entrenado.pth'
-    trainer.save_model(model_filename)
-    
+
+    GENERATED_MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    model_path = GENERATED_MODELS_DIR / "modelo_ik_entrenado.pth"
+    trainer.save_model(str(model_path))
+
     log("")
     log("=" * 60)
-    log(f"✓ Entrenamiento completado exitosamente!")
-    log(f"✓ Modelo guardado como: {model_filename}")
+    log("Entrenamiento completado exitosamente")
+    log(f"Modelo guardado como: {model_path}")
     log("=" * 60)
-    
-    return model_filename
-
-
-# Ejemplo de muestreo
-#x_example = torch.randn(1, 3)  # x, y, z
-#output = trainer.sample(x_example)
-#print("Sampled output:", output)
+    return str(model_path)

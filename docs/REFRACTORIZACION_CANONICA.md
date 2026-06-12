@@ -98,6 +98,12 @@ Los checkpoints de `data/entrenamientos` conservan sus MGD historicas mediante
 offsets y marcos se documenta en
 `docs/AUDITORIA_EQUIVALENCIA_IA_POE.md`.
 
+Los checkpoints genericos anteriores al registro se conservan en
+`data/models/legacy`, con hashes documentados. Los modelos creados desde la GUI
+se escriben en `data/models/generated`, que se trata como salida reproducible y
+no se versiona. Los analisis manuales viven en `scripts/analysis` y los
+diagnosticos en `scripts/diagnostics`.
+
 La primera comparacion clasifica los cinco modelos como `geometry_mismatch`
 respecto a los `RobotSpec` actuales. Esto no invalida los resultados
 historicos, pero impide usar `fk_poe` como refinador de esos checkpoints sin

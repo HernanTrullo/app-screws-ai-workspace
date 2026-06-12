@@ -16,8 +16,9 @@ from pathlib import Path
 import pandas as pd
 
 # Configuración de rutas
-BASE_DIR = Path(__file__).parent
-DATA_DIR = BASE_DIR / "data" / "entrenamientos" / "archivos_manipulability"
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DATA_DIR = PROJECT_ROOT / "data" / "entrenamientos" / "archivos_manipulability"
+OUTPUT_DIR = PROJECT_ROOT / "out" / "analysis" / "manipulability"
 
 # Robots a analizar
 ROBOTS = {
@@ -285,7 +286,7 @@ def crear_visualizaciones(resultados):
     plt.tight_layout(rect=[0, 0.03, 1, 0.95]) # Ajustar para el suptitle
     
     # Guardar figura
-    output_path = BASE_DIR / "analisis_manipulabilidad_comparativo.png"
+    output_path = OUTPUT_DIR / "analisis_manipulabilidad_comparativo.png"
     plt.savefig(output_path, dpi=300, bbox_inches='tight')
     print(f"✓ Gráfico guardado en: {output_path}")
     
@@ -339,7 +340,7 @@ def generar_tabla_resumen(resultados):
         print(df.to_string(index=False))
         
         # Guardar CSV
-        csv_path = BASE_DIR / "resumen_manipulabilidad.csv"
+        csv_path = OUTPUT_DIR / "resumen_manipulabilidad.csv"
         df.to_csv(csv_path, index=False)
         print(f"\n✓ Tabla guardada en: {csv_path}")
     else:
@@ -407,6 +408,8 @@ def main():
     print(" "*15 + "ANÁLISIS DE MANIPULABILIDAD DE ROBOTS")
     print("="*80)
     
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
     # Verificar que existe el directorio
     if not DATA_DIR.exists():
         print(f"\n✗ Error: No se encuentra el directorio {DATA_DIR}")

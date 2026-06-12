@@ -333,7 +333,6 @@ proyecto_v2/
 │   ├── test_screws_phase6_fk_ik_consistency.py# ⏳ ~300 líneas
 │   └── test_screws_phase7_gui_integration.py  # ⏳ ~400 líneas
 └── docs/
-    ├── PLAN_REIMPLEMENTACION_SCREWS_TAB.md    # ✅ Plan detallado
     └── RESUMEN_ANALISIS_SCREWS.md             # ✅ Este documento
 ```
 

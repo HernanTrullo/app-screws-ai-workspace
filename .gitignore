@@ -97,3 +97,7 @@ test_output.txt
 
 # Local history backup for the archived Screws reference
 data/Screws_ik_version_final.git-backup/
+
+# Runtime artifacts
+data/models/generated/
+out/analysis/

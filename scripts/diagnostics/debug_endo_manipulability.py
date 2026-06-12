@@ -6,16 +6,15 @@ Debug: Análisis de manipulabilidad ENDO
 
 import numpy as np
 import sys
-import os
+from pathlib import Path
 
-# Agregar paths
-current_dir = os.path.dirname(os.path.abspath(__file__))
-screws_path = os.path.join(current_dir, 'data', 'Screws_ik_version_final')
-sys.path.insert(0, current_dir)
-sys.path.insert(0, screws_path)
+# Permite ejecutar el diagnostico directamente desde cualquier directorio.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
-from toolbox.screws_code import joint2twist, geo_jacobian_s
 from core.algorithms.manipulability import compute_manipulability
+from core.toolbox.ScrewsTheory.scr.screws_utils import geo_jacobian_s, joint2twist
 
 # =====================================================
 # CONFIGURACIÓN DEL ROBOT ENDO
