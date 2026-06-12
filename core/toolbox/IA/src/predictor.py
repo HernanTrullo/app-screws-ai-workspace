@@ -24,7 +24,7 @@ class IKPredictor:
     
     def __init__(self, 
                  robot_name: str,
-                 mgd_function: Callable[[np.ndarray], np.ndarray],
+                 mgd_function: Optional[Callable[[np.ndarray], np.ndarray]] = None,
                  use_refinement: bool = True,
                  device: str = 'cpu'):
         """
@@ -32,12 +32,11 @@ class IKPredictor:
         
         Args:
             robot_name: nombre del robot ('R700', 'UR5', 'PUMA', 'ENDO')
-            mgd_function: función de cinemática directa MGD(q) -> pose
+            mgd_function: FK opcional. Si es None, usa el POE heredado registrado.
             use_refinement: si True, aplica refinamiento post-predicción
             device: dispositivo para PyTorch ('cpu' o 'cuda')
         """
         self.robot_name = robot_name
-        self.mgd_function = mgd_function
         self.use_refinement = use_refinement
         self.device = device
         
@@ -45,6 +44,21 @@ class IKPredictor:
         self.registry = get_registry()
         self.config = self.registry.get_model_config(robot_name)
         self.io_contract = self.registry.get_io_contract(robot_name)
+        self.kinematic_spec = None
+        if mgd_function is None:
+            from core.robotics import fk_poe
+
+            self.kinematic_spec = self.registry.get_legacy_robot_spec(robot_name)
+            self.mgd_function = (
+                lambda q: fk_poe(
+                    self.kinematic_spec,
+                    np.asarray(q, dtype=float),
+                )[:3, 3]
+            )
+            self.mgd_source = "legacy_identified_poe"
+        else:
+            self.mgd_function = mgd_function
+            self.mgd_source = "explicit_callable"
         
         # Cargar modelo MDN
         self.model = self.registry.load_model(robot_name, device=device)
@@ -55,7 +69,7 @@ class IKPredictor:
         
         # Crear refiner si está habilitado
         if use_refinement:
-            self.refiner = create_refiner_from_config(self.config, mgd_function)
+            self.refiner = create_refiner_from_config(self.config, self.mgd_function)
         else:
             self.refiner = None
         
@@ -195,7 +209,11 @@ class IKPredictor:
                 'time_refine_ms': time_refine,
                 'time_total_ms': time_total,
                 'refinement_used': use_refine and self.refiner is not None,
-                'success': success
+                'success': success,
+                'kinematics_source': self.mgd_source,
+                'kinematic_spec_id': (
+                    self.kinematic_spec.id if self.kinematic_spec is not None else None
+                ),
             }
         else:
             return q_final
@@ -320,6 +338,11 @@ class IKPredictor:
             'output_joints': list(self.io_contract.output_joints),
             'canonical_dof': self.io_contract.canonical_dof,
             'partial_output': self.io_contract.is_partial,
+            'canonical_mapping_status': self.io_contract.canonical_mapping_status,
+            'kinematics_source': self.mgd_source,
+            'kinematic_spec_id': (
+                self.kinematic_spec.id if self.kinematic_spec is not None else None
+            ),
             'num_mixtures': self.num_mixtures,
             'hidden_dim': getattr(self.model, 'hidden_dim', None),
             'model_loaded': self.model is not None,
@@ -336,7 +359,7 @@ class IKPredictor:
 
 
 def create_predictor(robot_name: str,
-                    mgd_function: Callable,
+                    mgd_function: Optional[Callable] = None,
                     use_refinement: bool = True,
                     device: str = 'cpu') -> IKPredictor:
     """
@@ -344,7 +367,7 @@ def create_predictor(robot_name: str,
     
     Args:
         robot_name: nombre del robot
-        mgd_function: función MGD correspondiente
+        mgd_function: FK opcional; None usa el POE heredado del checkpoint
         use_refinement: si True, activa refinamiento
         device: dispositivo PyTorch
     

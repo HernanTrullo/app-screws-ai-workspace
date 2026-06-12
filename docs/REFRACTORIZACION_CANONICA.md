@@ -91,6 +91,27 @@ si esa validacion pasa.
 comparacion y extraccion, no como API activa. El codigo canonico no importa
 `core.toolbox.ScrewsTheory.scr.Screws_ik.screws_code`.
 
+## Legado IA
+
+Los checkpoints de `data/entrenamientos` conservan sus MGD historicas mediante
+`LegacyModelProfile`. La auditoria reproducible de permutaciones, signos,
+offsets y marcos se documenta en
+`docs/AUDITORIA_EQUIVALENCIA_IA_POE.md`.
+
+La primera comparacion clasifica los cinco modelos como `geometry_mismatch`
+respecto a los `RobotSpec` actuales. Esto no invalida los resultados
+historicos, pero impide usar `fk_poe` como refinador de esos checkpoints sin
+una equivalencia validada.
+
+La FK de cada entrenamiento fue convertida por ingenieria inversa a un POE
+propio y validada con errores numericos menores a `2e-10 m`. Estos POE se
+materializan como `RobotSpec` con identificadores `AI_LEGACY_<modelo>`.
+
+El predictor IA usa por defecto ese `RobotSpec` heredado para el refinamiento.
+La interfaz muestra separadamente el error del modelo de entrenamiento y el
+error diagnostico contra el robot POE canonico. Ninguna proyeccion entre ambos
+se presenta como equivalencia validada.
+
 Nota Git: el repositorio muestra el antiguo gitlink `Screws_ik_version_final`
 en raiz como eliminado y una copia normal bajo `data/Screws_ik_version_final`.
 Antes de cerrar esta fase en commit conviene decidir si esa copia se registra

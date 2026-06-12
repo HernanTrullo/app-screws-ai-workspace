@@ -42,6 +42,14 @@ def test_gui_shell_builds_without_entering_mainloop():
         scientific = app.views["screws"]
         ia_workspace = app.views["ia"]
         scientific_identity = id(scientific)
+        assert len(scientific.ik_figure.axes) == 2
+        assert scientific.ik_error_axis is scientific.ik_axis
+        assert scientific.ik_manip_axis is not scientific.ik_error_axis
+        assert scientific.ik_canvas.get_tk_widget().master is scientific.ik_charts_tab
+        assert "Gráficos IK" in scientific.result_tabs.tabs() or any(
+            scientific.result_tabs.tab(tab_id, "text") == "Gráficos IK"
+            for tab_id in scientific.result_tabs.tabs()
+        )
         app.app_state.set_robot("SCARA")
         root.update()
 

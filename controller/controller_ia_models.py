@@ -24,10 +24,13 @@ class ModelIOContract:
     input_features: tuple[str, ...]
     input_units: tuple[str, ...]
     output_joints: tuple[str, ...]
+    output_joint_types: tuple[str, ...]
+    output_units: tuple[str, ...]
     output_indices: tuple[int, ...]
     canonical_dof: int
     fixed_joints: Dict[int, float]
     orientation_convention: Optional[str] = None
+    canonical_mapping_status: str = "unverified"
 
     @property
     def input_dim(self) -> int:
@@ -40,6 +43,10 @@ class ModelIOContract:
     @property
     def is_partial(self) -> bool:
         return self.output_dim != self.canonical_dof
+
+    @property
+    def is_canonical_equivalent(self) -> bool:
+        return self.canonical_mapping_status == "validated_equivalent"
 
     def expand_output(self, model_q) -> np.ndarray:
         """Map model outputs to the canonical robot joint vector."""
@@ -146,6 +153,8 @@ class ModelRegistry:
                     'input_features': list(contract.input_features),
                     'output_joints': list(contract.output_joints),
                     'partial_output': contract.is_partial,
+                    'kinematics': self.get_kinematics_config(robot_name).get("source"),
+                    'canonical_mapping_status': contract.canonical_mapping_status,
                 })
             except Exception as e:
                 models_info.append({
@@ -190,6 +199,15 @@ class ModelRegistry:
         output_joints = tuple(
             io_config.get("output_joints", [f"q{i + 1}" for i in range(output_dim)])
         )
+        output_joint_types = tuple(
+            io_config.get("output_joint_types", ["R"] * output_dim)
+        )
+        output_units = tuple(
+            io_config.get(
+                "output_units",
+                ["rad" if joint_type == "R" else "m" for joint_type in output_joint_types],
+            )
+        )
         output_indices = tuple(
             int(index) for index in io_config.get("output_indices", range(output_dim))
         )
@@ -203,10 +221,17 @@ class ModelRegistry:
             raise ValueError(
                 f"{robot_name}: contrato de entrada incompatible con input_dim={input_dim}"
             )
-        if len(output_joints) != output_dim or len(output_indices) != output_dim:
+        if (
+            len(output_joints) != output_dim
+            or len(output_joint_types) != output_dim
+            or len(output_units) != output_dim
+            or len(output_indices) != output_dim
+        ):
             raise ValueError(
                 f"{robot_name}: contrato de salida incompatible con output_dim={output_dim}"
             )
+        if any(joint_type not in {"R", "P"} for joint_type in output_joint_types):
+            raise ValueError(f"{robot_name}: output_joint_types contiene tipos invalidos")
         if len(set(output_indices)) != len(output_indices):
             raise ValueError(f"{robot_name}: output_indices contiene indices repetidos")
         if any(index < 0 or index >= canonical_dof for index in output_indices):
@@ -219,11 +244,38 @@ class ModelRegistry:
             input_features=input_features,
             input_units=input_units,
             output_joints=output_joints,
+            output_joint_types=output_joint_types,
+            output_units=output_units,
             output_indices=output_indices,
             canonical_dof=canonical_dof,
             fixed_joints=fixed_joints,
             orientation_convention=io_config.get("orientation_convention"),
+            canonical_mapping_status=io_config.get(
+                "canonical_mapping_status",
+                "unverified",
+            ),
         )
+
+    def get_kinematics_config(self, robot_name: str) -> dict:
+        """Return the kinematic provenance associated with a checkpoint."""
+        config = self.get_model_config(robot_name)
+        kinematics = config.get("kinematics")
+        if not isinstance(kinematics, dict):
+            raise ValueError(f"{robot_name}: no tiene perfil cinematico registrado")
+        if kinematics.get("source") != "legacy_identified_poe":
+            raise ValueError(
+                f"{robot_name}: fuente cinematica no soportada: "
+                f"{kinematics.get('source')}"
+            )
+        return kinematics
+
+    def get_legacy_robot_spec(self, robot_name: str):
+        """Return the RobotSpec reproducing the checkpoint training FK."""
+        kinematics = self.get_kinematics_config(robot_name)
+        profile_id = kinematics.get("profile_id", robot_name)
+        from core.robotics import get_legacy_robot_repository
+
+        return get_legacy_robot_repository().get(profile_id)
     
     def get_model_path(self, robot_name: str) -> Path:
         """
@@ -432,6 +484,11 @@ def get_config(robot_name: str) -> dict:
 def get_io_contract(robot_name: str) -> ModelIOContract:
     """Return the explicit input/output contract for a registered model."""
     return get_registry().get_io_contract(robot_name)
+
+
+def get_legacy_robot_spec(robot_name: str):
+    """Return the checkpoint-specific legacy RobotSpec."""
+    return get_registry().get_legacy_robot_spec(robot_name)
 
 
 def validate_files(robot_name: str) -> Dict[str, bool]:

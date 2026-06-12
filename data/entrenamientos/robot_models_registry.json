@@ -1,6 +1,6 @@
 {
-  "version": "1.0",
-  "description": "Registro de modelos MDN entrenados para diferentes robots",
+  "version": "1.1",
+  "description": "Registro de modelos MDN con contratos de IO y perfiles POE de entrenamiento",
   "models": {
     "R700": {
       "name": "R700",
@@ -18,9 +18,19 @@
         "input_features": ["x", "y", "z"],
         "input_units": ["m", "m", "m"],
         "output_joints": ["q1", "q2", "q3"],
+        "output_joint_types": ["R", "R", "R"],
+        "output_units": ["rad", "rad", "rad"],
         "output_indices": [0, 1, 2],
         "canonical_dof": 5,
-        "fixed_joints": {"3": 0.0, "4": 0.0}
+        "fixed_joints": {"3": 0.0, "4": 0.0},
+        "canonical_mapping_status": "diagnostic_only"
+      },
+      "kinematics": {
+        "source": "legacy_identified_poe",
+        "profile_id": "R700",
+        "canonical_robot_id": "R700",
+        "equivalence_status": "geometry_mismatch",
+        "refinement_task": "position"
       },
       "training": {
         "epochs": 20,
@@ -56,10 +66,20 @@
         "input_features": ["x", "y", "z", "rz", "ry", "rx"],
         "input_units": ["m", "m", "m", "rad", "rad", "rad"],
         "output_joints": ["q1", "q2", "q3", "q4"],
+        "output_joint_types": ["R", "R", "R", "R"],
+        "output_units": ["rad", "rad", "rad", "rad"],
         "output_indices": [0, 1, 2, 3],
         "canonical_dof": 6,
         "fixed_joints": {"4": 0.0, "5": 0.0},
-        "orientation_convention": "ZYX"
+        "orientation_convention": "ZYX",
+        "canonical_mapping_status": "diagnostic_only"
+      },
+      "kinematics": {
+        "source": "legacy_identified_poe",
+        "profile_id": "UR5",
+        "canonical_robot_id": "UR",
+        "equivalence_status": "geometry_mismatch",
+        "refinement_task": "position"
       },
       "training": {
         "epochs": 20,
@@ -95,9 +115,19 @@
         "input_features": ["x", "y", "z"],
         "input_units": ["m", "m", "m"],
         "output_joints": ["q1", "q2", "q3"],
+        "output_joint_types": ["R", "R", "R"],
+        "output_units": ["rad", "rad", "rad"],
         "output_indices": [0, 1, 2],
         "canonical_dof": 6,
-        "fixed_joints": {"3": 0.0, "4": 0.0, "5": 0.0}
+        "fixed_joints": {"3": 0.0, "4": 0.0, "5": 0.0},
+        "canonical_mapping_status": "diagnostic_only"
+      },
+      "kinematics": {
+        "source": "legacy_identified_poe",
+        "profile_id": "PUMA",
+        "canonical_robot_id": "PUMA",
+        "equivalence_status": "geometry_mismatch",
+        "refinement_task": "position"
       },
       "training": {
         "epochs": 20,
@@ -137,10 +167,20 @@
         "input_features": ["x", "y", "z", "rx", "ry", "rz"],
         "input_units": ["m", "m", "m", "rad", "rad", "rad"],
         "output_joints": ["q1", "q2", "q3", "q4", "q5"],
+        "output_joint_types": ["R", "R", "R", "P", "P"],
+        "output_units": ["rad", "rad", "rad", "m", "m"],
         "output_indices": [0, 1, 2, 3, 4],
         "canonical_dof": 5,
         "fixed_joints": {},
-        "orientation_convention": "XYZ"
+        "orientation_convention": "XYZ",
+        "canonical_mapping_status": "diagnostic_only"
+      },
+      "kinematics": {
+        "source": "legacy_identified_poe",
+        "profile_id": "ENDO",
+        "canonical_robot_id": "ENDO",
+        "equivalence_status": "geometry_mismatch",
+        "refinement_task": "position"
       },
       "training": {
         "epochs": 20,
@@ -176,9 +216,19 @@
         "input_features": ["x", "y", "z"],
         "input_units": ["m", "m", "m"],
         "output_joints": ["q1", "q2", "q3", "q4"],
-        "output_indices": [0, 1, 2, 3],
+        "output_joint_types": ["R", "R", "R", "P"],
+        "output_units": ["rad", "rad", "rad", "m"],
+        "output_indices": [0, 1, 3, 2],
         "canonical_dof": 4,
-        "fixed_joints": {}
+        "fixed_joints": {},
+        "canonical_mapping_status": "diagnostic_only"
+      },
+      "kinematics": {
+        "source": "legacy_identified_poe",
+        "profile_id": "SCARA",
+        "canonical_robot_id": "SCARA",
+        "equivalence_status": "geometry_mismatch",
+        "refinement_task": "position"
       },
       "training": {
         "epochs": 20,

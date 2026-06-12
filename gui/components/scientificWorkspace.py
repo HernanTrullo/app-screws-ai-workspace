@@ -174,17 +174,24 @@ class ScientificWorkspace(ttk.Frame):
 
         self.summary_tab = ttk.Frame(self.result_tabs, style="Surface.TFrame", padding=10)
         self.ik_tab = ttk.Frame(self.result_tabs, style="Surface.TFrame", padding=10)
+        self.ik_charts_tab = ttk.Frame(
+            self.result_tabs,
+            style="Surface.TFrame",
+            padding=10,
+        )
         self.jacobian_tab = ttk.Frame(self.result_tabs, style="Surface.TFrame", padding=10)
         self.manipulability_tab = ttk.Frame(self.result_tabs, style="Surface.TFrame", padding=10)
         self.log_tab = ttk.Frame(self.result_tabs, style="Surface.TFrame", padding=10)
         self.result_tabs.add(self.summary_tab, text="Resumen")
         self.result_tabs.add(self.ik_tab, text="IK")
+        self.result_tabs.add(self.ik_charts_tab, text="Gráficos IK")
         self.result_tabs.add(self.jacobian_tab, text="Jacobiano")
         self.result_tabs.add(self.manipulability_tab, text="Manipulabilidad")
         self.result_tabs.add(self.log_tab, text="Log")
 
         self._build_summary_tab()
         self._build_ik_tab()
+        self._build_ik_charts_tab()
         self._build_jacobian_tab()
         self._build_manipulability_tab()
         self._build_log_tab()
@@ -217,20 +224,48 @@ class ScientificWorkspace(ttk.Frame):
         return label
 
     def _build_ik_tab(self) -> None:
-        self.ik_tab.rowconfigure(0, weight=3)
-        self.ik_tab.rowconfigure(1, weight=2)
+        self.ik_tab.rowconfigure(0, weight=1)
         self.ik_tab.columnconfigure(0, weight=1)
 
         self.ik_tree = ttk.Treeview(self.ik_tab, show="headings")
         self.ik_tree.grid(row=0, column=0, sticky="nsew")
-        scrollbar = ttk.Scrollbar(self.ik_tab, orient="vertical", command=self.ik_tree.yview)
-        scrollbar.grid(row=0, column=1, sticky="ns")
-        self.ik_tree.configure(yscrollcommand=scrollbar.set)
+        y_scrollbar = ttk.Scrollbar(
+            self.ik_tab,
+            orient="vertical",
+            command=self.ik_tree.yview,
+        )
+        y_scrollbar.grid(row=0, column=1, sticky="ns")
+        x_scrollbar = ttk.Scrollbar(
+            self.ik_tab,
+            orient="horizontal",
+            command=self.ik_tree.xview,
+        )
+        x_scrollbar.grid(row=1, column=0, sticky="ew")
+        self.ik_tree.configure(
+            yscrollcommand=y_scrollbar.set,
+            xscrollcommand=x_scrollbar.set,
+        )
 
-        self.ik_figure = Figure(figsize=(7, 2.6), dpi=100, facecolor=COLORS["surface"])
-        self.ik_axis = self.ik_figure.add_subplot(111)
-        self.ik_canvas = FigureCanvasTkAgg(self.ik_figure, master=self.ik_tab)
-        self.ik_canvas.get_tk_widget().grid(row=1, column=0, columnspan=2, sticky="nsew", pady=(8, 0))
+    def _build_ik_charts_tab(self) -> None:
+        self.ik_charts_tab.rowconfigure(0, weight=1)
+        self.ik_charts_tab.columnconfigure(0, weight=1)
+
+        self.ik_figure = Figure(figsize=(7, 5), dpi=100, facecolor=COLORS["surface"])
+        self.ik_error_axis = self.ik_figure.add_subplot(211)
+        self.ik_manip_axis = self.ik_figure.add_subplot(
+            212,
+            sharex=self.ik_error_axis,
+        )
+        self.ik_axis = self.ik_error_axis
+        self.ik_canvas = FigureCanvasTkAgg(
+            self.ik_figure,
+            master=self.ik_charts_tab,
+        )
+        self.ik_canvas.get_tk_widget().grid(
+            row=0,
+            column=0,
+            sticky="nsew",
+        )
 
     def _build_jacobian_tab(self) -> None:
         self.jacobian_text = tk.Text(
@@ -327,8 +362,19 @@ class ScientificWorkspace(ttk.Frame):
         self.ik_tree.configure(columns=columns)
         for column in columns:
             self.ik_tree.heading(column, text=column.replace("_", " ").upper())
-            width = 88 if column.startswith("q") else 112
-            self.ik_tree.column(column, width=width, anchor="center", stretch=True)
+            if column.startswith("q"):
+                width = 78
+            elif column == "status":
+                width = 128
+            else:
+                width = 116
+            self.ik_tree.column(
+                column,
+                width=width,
+                minwidth=width,
+                anchor="center",
+                stretch=False,
+            )
         self.ik_tree.delete(*self.ik_tree.get_children())
 
     def _read_q(self) -> np.ndarray:
@@ -530,23 +576,55 @@ class ScientificWorkspace(ttk.Frame):
         self.ik_tree.tag_configure("valid", foreground=COLORS["success"])
         self.ik_tree.tag_configure("invalid", foreground=COLORS["danger"])
 
-        axis = self.ik_axis
-        axis.clear()
+        error_axis = self.ik_error_axis
+        manip_axis = self.ik_manip_axis
+        error_axis.clear()
+        manip_axis.clear()
         indices = np.arange(1, len(analysis.solutions) + 1)
-        axis.bar(indices, analysis.position_errors * 1000.0, color=COLORS["primary"], label="Error [mm]")
-        axis.set_xlabel("Solución IK")
-        axis.set_ylabel("Error posición [mm]")
-        axis.grid(axis="y", alpha=0.25)
-        second_axis = axis.twinx()
-        second_axis.plot(
+        bar_colors = [
+            COLORS["success"] if valid else COLORS["danger"]
+            for valid in analysis.valid_mask
+        ]
+        error_axis.bar(
+            indices,
+            analysis.position_errors * 1000.0,
+            color=bar_colors,
+            width=0.68,
+        )
+        error_axis.set_title("Error posicional", loc="left", fontsize=9, pad=3)
+        error_axis.set_ylabel("mm", fontsize=8, labelpad=5)
+        error_axis.grid(axis="y", alpha=0.22)
+        error_axis.tick_params(axis="both", labelsize=8)
+        error_axis.tick_params(axis="x", labelbottom=False)
+
+        manip_axis.plot(
             indices,
             analysis.manipulability,
             color=COLORS["warning"],
             marker="o",
-            label="Manipulabilidad",
+            markersize=4,
+            linewidth=1.6,
         )
-        second_axis.set_ylabel("Manipulabilidad")
-        self.ik_figure.tight_layout()
+        manip_axis.set_title("Manipulabilidad", loc="left", fontsize=9, pad=3)
+        manip_axis.set_xlabel("Solución IK", fontsize=8, labelpad=4)
+        manip_axis.set_ylabel("w", fontsize=8, labelpad=5)
+        manip_axis.grid(axis="y", alpha=0.22)
+        manip_axis.tick_params(axis="both", labelsize=8)
+
+        if len(indices):
+            tick_step = max(1, int(np.ceil(len(indices) / 10)))
+            visible_ticks = indices[::tick_step]
+            manip_axis.set_xticks(visible_ticks)
+            manip_axis.set_xticklabels([str(int(value)) for value in visible_ticks])
+            error_axis.set_xlim(0.35, len(indices) + 0.65)
+
+        self.ik_figure.subplots_adjust(
+            left=0.11,
+            right=0.97,
+            bottom=0.16,
+            top=0.95,
+            hspace=0.42,
+        )
         self.ik_canvas.draw_idle()
         self.result_tabs.select(self.ik_tab)
         self._log(

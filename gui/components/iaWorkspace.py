@@ -274,7 +274,8 @@ class IAWorkspace(ttk.Frame):
             self.contract_label.configure(
                 text=(
                     f"Entrada: {', '.join(contract.input_features)}{convention} · "
-                    f"Salida: {', '.join(contract.output_joints)}{partial}"
+                    f"Salida: {', '.join(contract.output_joints)}{partial} · "
+                    "cinemática: POE heredado"
                 )
             )
         except Exception as exc:
@@ -504,12 +505,21 @@ class IAWorkspace(ttk.Frame):
             if predictor is None:
                 predictor = create_predictor(
                     model_id,
-                    lambda q: fk_poe(robot, contract.expand_output(q))[:3, 3],
                     use_refinement=use_refinement,
                 )
                 self.predictors[key] = predictor
             result = predictor.predict(target, return_metrics=True)
-            result["q_canonical"] = contract.expand_output(result["q_predicted"])
+            q_model = np.asarray(result["q_predicted"], dtype=float)
+            q_canonical = contract.expand_output(q_model)
+            legacy_spec = self._get_model_registry().get_legacy_robot_spec(model_id)
+            legacy_pose = fk_poe(legacy_spec, q_model)
+            canonical_pose = fk_poe(robot, q_canonical)
+            result["q_canonical_diagnostic"] = q_canonical
+            result["legacy_position"] = legacy_pose[:3, 3]
+            result["canonical_position_diagnostic"] = canonical_pose[:3, 3]
+            result["canonical_position_error_mm"] = (
+                float(np.linalg.norm(canonical_pose[:3, 3] - target[:3])) * 1000.0
+            )
             return result
 
         self._run_async(
@@ -594,20 +604,29 @@ class IAWorkspace(ttk.Frame):
 
     def _show_prediction(self, result: dict, contract) -> None:
         q = np.asarray(result["q_predicted"])
-        q_canonical = np.asarray(result["q_canonical"])
+        q_canonical = np.asarray(result["q_canonical_diagnostic"])
         lines = [
             "Predicción IK",
             "",
-            "Salida del modelo:",
+            "Configuración del modelo heredado:",
             ", ".join(
-                f"{name}={value:.8f}"
-                for name, value in zip(contract.output_joints, q)
+                f"{name}={value:.8f} {unit}"
+                for name, value, unit in zip(
+                    contract.output_joints,
+                    q,
+                    contract.output_units,
+                )
             ),
             "",
-            "Configuración canónica:",
+            f"Robot de refinamiento: {result['kinematic_spec_id']}",
+            "POE de refinamiento: legado identificado desde la FK de entrenamiento",
+            f"Error inicial legado: {result['error_initial_mm']:.6e} mm",
+            f"Error final legado: {result['error_final_mm']:.6e} mm",
+            "",
+            "Proyección al POE canónico (solo diagnóstico, no equivalente):",
             "q = [" + ", ".join(f"{value:.8f}" for value in q_canonical) + "]",
-            f"Error inicial: {result['error_initial_mm']:.6e} mm",
-            f"Error final: {result['error_final_mm']:.6e} mm",
+            f"Error posicional canónico: {result['canonical_position_error_mm']:.6e} mm",
+            "",
             f"Tiempo MDN: {result['time_mdn_ms']:.3f} ms",
             f"Tiempo refinamiento: {result['time_refine_ms']:.3f} ms",
             f"Tiempo total: {result['time_total_ms']:.3f} ms",
