@@ -521,12 +521,67 @@ class ScientificWorkspace(ttk.Frame):
                 color=COLORS["warning"],
                 normalize=True,
             )
+
+        guide_label_added = False
+        carriage_label_added = False
+        lower_limits = self.robot.joint_limits.get("lower")
+        upper_limits = self.robot.joint_limits.get("upper")
+        for i, joint_type in enumerate(self.robot.joint_types):
+            if joint_type.upper() != "P":
+                continue
+
+            origin = analysis.joint_axis_origins[:, i]
+            direction = analysis.joint_axes[:, i]
+            if lower_limits is not None and upper_limits is not None:
+                lower = float(lower_limits[i])
+                upper = float(upper_limits[i])
+                if np.isfinite(lower) and np.isfinite(upper):
+                    guide = np.column_stack(
+                        (origin + direction * lower, origin + direction * upper)
+                    )
+                    plot_bounds.append(guide)
+                    axis.plot(
+                        guide[0],
+                        guide[1],
+                        guide[2],
+                        color=COLORS["muted"],
+                        linewidth=2.2,
+                        linestyle="--",
+                        alpha=0.85,
+                        label=None if guide_label_added else "Guía prismática",
+                    )
+                    guide_label_added = True
+
+            carriage = points[:, i]
+            displacement = np.column_stack((origin, carriage))
+            plot_bounds.append(displacement)
+            axis.plot(
+                displacement[0],
+                displacement[1],
+                displacement[2],
+                color=COLORS["primary"],
+                linewidth=4,
+                solid_capstyle="round",
+            )
+            axis.scatter(
+                [carriage[0]],
+                [carriage[1]],
+                [carriage[2]],
+                color=COLORS["warning"],
+                marker="s",
+                s=48,
+                depthshade=False,
+                label=None if carriage_label_added else "Carro prismático",
+            )
+            carriage_label_added = True
+
         axis.set_xlabel("X [m]")
         axis.set_ylabel("Y [m]")
         axis.set_zlabel("Z [m]")
         axis.set_title(f"{self.robot.name} · configuración actual", fontsize=10)
         axis.grid(True, alpha=0.25)
-        self._equalize_3d(axis, points)
+        self._equalize_3d(axis, np.column_stack(plot_bounds))
+        axis.legend(loc="upper right", fontsize=8)
         self.robot_figure.tight_layout()
         self.robot_canvas.draw_idle()
 
