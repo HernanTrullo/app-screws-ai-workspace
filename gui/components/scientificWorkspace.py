@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from queue import Empty, Queue
 from threading import Thread
+import textwrap
 import time
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -11,6 +12,7 @@ from tkinter import messagebox, ttk
 import numpy as np
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
+from matplotlib.ticker import FuncFormatter
 
 from core.robotics import (
     ConfigurationAnalysis,
@@ -34,6 +36,7 @@ class ScientificWorkspace(ttk.Frame):
         self.joint_entries: list[ttk.Entry] = []
         self.current_analysis: ConfigurationAnalysis | None = None
         self.current_ik: IKAnalysis | None = None
+        self._ik_resize_job: str | None = None
         self._busy = False
 
         self._build_layout()
@@ -266,6 +269,11 @@ class ScientificWorkspace(ttk.Frame):
             column=0,
             sticky="nsew",
         )
+        self.ik_canvas.get_tk_widget().bind(
+            "<Configure>",
+            self._schedule_ik_chart_layout,
+            add="+",
+        )
 
     def _build_jacobian_tab(self) -> None:
         self.jacobian_text = tk.Text(
@@ -489,6 +497,7 @@ class ScientificWorkspace(ttk.Frame):
         axis = self.robot_axis
         axis.clear()
         points = analysis.joint_positions
+        plot_bounds = [points]
         axis.plot(points[0], points[1], points[2], "-o", color=COLORS["primary"], linewidth=2)
         axis.scatter(
             [points[0, -1]],
@@ -499,7 +508,7 @@ class ScientificWorkspace(ttk.Frame):
             label="TCP",
         )
         for i in range(self.robot.dof):
-            origin = points[:, i]
+            origin = analysis.joint_axis_origins[:, i]
             direction = analysis.joint_axes[:, i]
             axis.quiver(
                 origin[0],
@@ -593,23 +602,43 @@ class ScientificWorkspace(ttk.Frame):
         )
         error_axis.set_title("Error posicional", loc="left", fontsize=9, pad=3)
         error_axis.set_ylabel("mm", fontsize=8, labelpad=5)
+        error_axis.yaxis.set_major_formatter(
+            FuncFormatter(self._format_scientific_tick)
+        )
+        error_axis.yaxis.get_offset_text().set_visible(False)
         error_axis.grid(axis="y", alpha=0.22)
         error_axis.tick_params(axis="both", labelsize=8)
         error_axis.tick_params(axis="x", labelbottom=False)
 
+        manip_values, manip_ylabel, manip_title = self._format_manipulability_series(
+            analysis.manipulability
+        )
         manip_axis.plot(
             indices,
-            analysis.manipulability,
+            manip_values,
             color=COLORS["warning"],
             marker="o",
             markersize=4,
             linewidth=1.6,
         )
-        manip_axis.set_title("Manipulabilidad", loc="left", fontsize=9, pad=3)
-        manip_axis.set_xlabel("Solución IK", fontsize=8, labelpad=4)
-        manip_axis.set_ylabel("w", fontsize=8, labelpad=5)
+        self._set_responsive_axis_text(
+            manip_axis,
+            title=manip_title,
+            xlabel="Solución IK",
+            ylabel=manip_ylabel,
+        )
+        manip_axis.yaxis.set_major_formatter(
+            FuncFormatter(self._format_scientific_tick)
+        )
+        manip_axis.yaxis.get_offset_text().set_visible(False)
         manip_axis.grid(axis="y", alpha=0.22)
         manip_axis.tick_params(axis="both", labelsize=8)
+
+        self._set_responsive_axis_text(
+            error_axis,
+            title="Error posicional",
+            ylabel="mm",
+        )
 
         if len(indices):
             tick_step = max(1, int(np.ceil(len(indices) / 10)))
@@ -618,19 +647,124 @@ class ScientificWorkspace(ttk.Frame):
             manip_axis.set_xticklabels([str(int(value)) for value in visible_ticks])
             error_axis.set_xlim(0.35, len(indices) + 0.65)
 
-        self.ik_figure.subplots_adjust(
-            left=0.11,
-            right=0.97,
-            bottom=0.16,
-            top=0.95,
-            hspace=0.42,
-        )
+        self._apply_ik_chart_layout()
         self.ik_canvas.draw_idle()
         self.result_tabs.select(self.ik_tab)
         self._log(
             f"IK: {int(np.sum(analysis.valid_mask))} soluciones válidas de {len(analysis.solutions)}",
             "success",
         )
+
+    @staticmethod
+    def _format_manipulability_series(
+        values: np.ndarray,
+    ) -> tuple[np.ndarray, str, str]:
+        """Avoid Matplotlib's opaque offset notation for nearly equal values."""
+        series = np.asarray(values, dtype=float)
+        finite = series[np.isfinite(series)]
+        if finite.size == 0:
+            return series, "w", "Manipulabilidad"
+
+        reference = float(np.mean(finite))
+        spread = float(np.ptp(finite))
+        tiny_relative_spread = spread <= max(abs(reference) * 1e-8, 1e-15)
+        if finite.size > 1 and tiny_relative_spread:
+            return (
+                series - reference,
+                "Δw",
+                f"Manipulabilidad · Δw respecto a w₀={reference:.10g}",
+            )
+        return series, "w", "Manipulabilidad"
+
+    @staticmethod
+    def _wrap_chart_text(value: str, width_pixels: int) -> str:
+        characters = max(18, min(70, int(width_pixels / 8.5)))
+        return textwrap.fill(
+            value,
+            width=characters,
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
+
+    def _set_responsive_axis_text(
+        self,
+        axis,
+        *,
+        title: str | None = None,
+        xlabel: str | None = None,
+        ylabel: str | None = None,
+    ) -> None:
+        if title is not None:
+            axis._responsive_title = title
+        if xlabel is not None:
+            axis._responsive_xlabel = xlabel
+        if ylabel is not None:
+            axis._responsive_ylabel = ylabel
+        self._wrap_axis_text(axis, self._ik_chart_width())
+
+    def _ik_chart_width(self) -> int:
+        widget = self.ik_canvas.get_tk_widget()
+        return max(widget.winfo_width(), 420)
+
+    def _wrap_axis_text(self, axis, width_pixels: int) -> None:
+        title = getattr(axis, "_responsive_title", axis.get_title())
+        xlabel = getattr(axis, "_responsive_xlabel", axis.get_xlabel())
+        ylabel = getattr(axis, "_responsive_ylabel", axis.get_ylabel())
+        wrapped_title = self._wrap_chart_text(title, width_pixels)
+        title_artist = getattr(axis, "_responsive_title_artist", None)
+        if title_artist is not None and title_artist in axis.texts:
+            title_artist.remove()
+        axis._responsive_title_artist = None
+        axis.set_title(
+            wrapped_title,
+            loc="left",
+            fontsize=9,
+            pad=4,
+            wrap=True,
+        )
+        axis.set_xlabel(
+            self._wrap_chart_text(xlabel, width_pixels),
+            fontsize=8,
+            labelpad=4,
+            wrap=True,
+        )
+        axis.set_ylabel(
+            self._wrap_chart_text(ylabel, max(width_pixels // 2, 180)),
+            fontsize=8,
+            labelpad=5,
+            wrap=True,
+        )
+
+    def _schedule_ik_chart_layout(self, _event=None) -> None:
+        if self._ik_resize_job is not None:
+            self.after_cancel(self._ik_resize_job)
+        self._ik_resize_job = self.after(80, self._apply_ik_chart_layout)
+
+    def _apply_ik_chart_layout(self) -> None:
+        self._ik_resize_job = None
+        width = self._ik_chart_width()
+        self._wrap_axis_text(self.ik_error_axis, width)
+        self._wrap_axis_text(self.ik_manip_axis, width)
+        compact = width < 620
+        very_compact = width < 500
+        self.ik_figure.subplots_adjust(
+            left=0.21 if very_compact else (0.17 if compact else 0.13),
+            right=0.95 if very_compact else (0.96 if compact else 0.97),
+            bottom=0.18 if compact else 0.14,
+            top=0.94,
+            hspace=0.52 if very_compact else (0.47 if compact else 0.42),
+        )
+        self.ik_canvas.draw_idle()
+
+    @staticmethod
+    def _format_scientific_tick(value: float, _position=None) -> str:
+        """Keep scientific notation attached to ticks instead of a floating offset."""
+        if abs(value) < 1e-18:
+            return "0"
+        absolute = abs(value)
+        if absolute < 1e-3 or absolute >= 1e4:
+            return f"{value:.1e}"
+        return f"{value:.6g}"
 
     def _show_khalil(self, result) -> None:
         model = result.khalil_model

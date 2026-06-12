@@ -25,6 +25,8 @@ class ConfigurationAnalysis:
     joint_transforms: List[np.ndarray]
     joint_positions: np.ndarray
     joint_axes: np.ndarray
+    joint_axis_origins: np.ndarray
+    prismatic_displacements: np.ndarray
     jacobian: np.ndarray
     manipulability: ManipulabilityResult
 
@@ -58,16 +60,30 @@ def analyze_configuration(robot: RobotSpec, q: np.ndarray) -> ConfigurationAnaly
     transforms: List[np.ndarray] = []
     positions = []
     axes = []
+    axis_origins = []
 
     for i in range(robot.dof):
         point_h = np.append(robot.points[:, i], 1.0)
-        positions.append((prefix @ point_h)[:3])
+        axis_origins.append((prefix @ point_h)[:3])
         axes.append(prefix[:3, :3] @ robot.axes[:, i])
         prefix = prefix @ expScrew(np.append(robot.twist[:, i], q_arr[i]))
         transforms.append(prefix.copy())
+        # For a prismatic joint this point belongs to the moving carriage.
+        # A point on a revolute axis remains fixed under its own rotation.
+        positions.append((prefix @ point_h)[:3])
 
     pose = fk_poe(robot, q_arr)
     positions.append(pose[:3, 3])
+    joint_positions = np.column_stack(positions)
+    joint_axis_origins = np.column_stack(axis_origins)
+    joint_axes = np.column_stack(axes)
+    prismatic_displacements = np.zeros((3, robot.dof), dtype=float)
+    for i, joint_type in enumerate(robot.joint_types):
+        if joint_type.upper() == "P":
+            prismatic_displacements[:, i] = (
+                joint_positions[:, i] - joint_axis_origins[:, i]
+            )
+
     manipulability = compute_manipulability_result(
         q_arr,
         robot.twist,
@@ -79,8 +95,10 @@ def analyze_configuration(robot: RobotSpec, q: np.ndarray) -> ConfigurationAnaly
         q=q_arr,
         pose=pose,
         joint_transforms=transforms,
-        joint_positions=np.column_stack(positions),
-        joint_axes=np.column_stack(axes),
+        joint_positions=joint_positions,
+        joint_axes=joint_axes,
+        joint_axis_origins=joint_axis_origins,
+        prismatic_displacements=prismatic_displacements,
         jacobian=manipulability.jacobian,
         manipulability=manipulability,
     )
